@@ -158,6 +158,60 @@ class MouseAdapter:
             send_mouse(u,4)
         return True
 
+    def use_shell(self,frame,plan):
+        from .vision import parse
+        from .rescue import SHELL_LIMIT
+        s=self.source
+        u=s.u
+        hwnd,_,(l,t,r,b)=s.window()
+        if (plan.slot not in (0,1) or not frame.valid or not frame.rect
+                or (r-l,b-t)!=frame.size or frame.score is None or not 0<=frame.score<SHELL_LIMIT
+                or not frame.items[plan.slot] or (plan.slot==0 and
+                (plan.target not in frame.blocks or plan.target.w<2))):
+            raise StopRun('Нельзя подтвердить расход ракушки')
+        left,top,w,h=frame.rect
+        # Icon centre relative to the board. Check the red counter badge too.
+        icon=(left+round(1.119*w),top+round((.742+.121*plan.slot)*h))
+        vx,vy,vw,vh=[u.GetSystemMetrics(i) for i in (76,77,78,79)]
+        def click(point,select):
+            x,y=point
+            def check():
+                s.window()
+                if not (0<=x<r-l and 0<=y<b-t) or u.GetAncestor(u.WindowFromPoint(wt.POINT(l+x,t+y)),2)!=hwnd:
+                    raise StopRun('Цель ракушки перекрыта')
+                if any(u.GetAsyncKeyState(k)&0x8000 for k in (1,2,4,16,17,18)):
+                    raise StopRun('Отпустите клавиши и кнопки мыши')
+            check()
+            send_mouse(u,0xC001,int((l+x-vx+.5)*65536/vw),int((t+y-vy+.5)*65536/vh))
+            s.wait(.16)
+            im=s.grab()
+            current=parse(im,cursor=self.cursor())
+            if (not current.valid or current.key!=frame.key or current.score!=frame.score
+                    or current.total!=frame.total):
+                raise StopRun('Поле изменилось при выборе ракушки. Проверьте выбор вручную')
+            if select:
+                cx=left+round(1.163*w)
+                cy=top+round((.717+.121*plan.slot)*h)
+                d=max(3,round(.016*w))
+                badge=im[cy-d:cy+d,cx-d:cx+d]
+                if (current.items[plan.slot]!=frame.items[plan.slot] or badge.shape[:2]!=(2*d,2*d)
+                        or np.mean(cv2.inRange(badge,(0,0,150),(145,145,255))>0)<.32):
+                    raise StopRun('Не удалось проверить запас ракушек')
+            check()
+            cur=self.cursor()
+            if not cur or max(abs(cur[0]-x),abs(cur[1]-y))>2:
+                raise StopRun('Курсор сместился перед применением ракушки')
+            try:
+                send_mouse(u,2)
+                s.wait(.13)
+            finally:
+                send_mouse(u,4)
+            s.wait(.45)
+        click(icon,True)
+        if plan.slot==0:
+            block=plan.target
+            click(frame.center(block.x,block.y,block.w),False)
+
     def drag(self,frame,move):
         s=self.source
         hwnd,_,(l,t,r,b)=s.window()

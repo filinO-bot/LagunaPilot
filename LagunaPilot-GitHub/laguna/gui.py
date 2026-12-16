@@ -65,22 +65,22 @@ def row(*items):
 class Worker(QThread):
     viewed=Signal(object,object,object,int,object,str)
     status=Signal(str)
-    def __init__(self,path,auto,browser,keep,limit,version,rewards):
+    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells):
         super().__init__()
-        self.args=(path,auto,browser,keep,limit,version,rewards)
+        self.args=(path,auto,browser,keep,limit,version,rewards,shells)
         self.cancel=threading.Event()
         self.reason=''
     def run(self):
         db=None
         try:
-            path,auto,browser,keep,limit,version,rewards=self.args
+            path,auto,browser,keep,limit,version,rewards,shells=self.args
             db=ObservationStore(path)
             source=CaptureProvider(self.cancel,browser)
             for n in range(6,0,-1):
                 self.status.emit(f'Откройте поле игры за {n} с   ·   F8 для отмены')
                 source.wait(1,False)
             self.status.emit('Автопилот работает   ·   F8 для остановки' if auto else 'Идёт наблюдение')
-            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards)
+            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells)
             self.reason=bot.run(limit)
         except StopRun as e:
             self.reason=str(e)
@@ -105,7 +105,7 @@ class Main(Q.QMainWindow):
         body.setContentsMargins(22,14,22,16)
         title=label('Laguna Pilot','title')
         title.setWordWrap(False)
-        sub=label('НАШЕСТВИЕ ОСЬМИНОЖЕК     /     0.6','section')
+        sub=label('НАШЕСТВИЕ ОСЬМИНОЖЕК     /     0.8','section')
         sub.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         body.addLayout(row(title,sub))
         self.tabs=Q.QTabWidget()
@@ -162,7 +162,10 @@ class Main(Q.QMainWindow):
         self.rewards=Q.QCheckBox('Нажимать «Ок» после награды за ракушку')
         self.rewards.setChecked(True)
         right.addWidget(self.rewards)
-        right.addWidget(label('Расходники заблокированы. Откройте начатую партию. После запуска окно свернётся на время работы. У вас будет 6 секунд для переключения в игру.','muted'))
+        self.shells=Q.QCheckBox('Тратить ракушки в тупике до 58 000 очков')
+        self.shells.setToolTip('Только при отсутствии безопасного сдвига. Сначала золотая, затем бирюзовая, если золотая не подходит. Не более одной до следующего хода. Шкатулка не используется.')
+        right.addWidget(self.shells)
+        right.addWidget(label('Откройте начатую партию. После запуска окно свернётся на время работы. У вас будет 6 секунд для переключения в игру.','muted'))
         self.risk=Q.QCheckBox('Понимаю риск блокировки аккаунта в Steam')
         self.target.currentIndexChanged.connect(self.risk_reset)
         self.risk.toggled.connect(self.enable)
@@ -333,7 +336,7 @@ class Main(Q.QMainWindow):
         self.details.setText(f'Раунд   {score(f.score)}      Общий   {score(f.total)}      Блоков   {len(f.blocks)}\n'+
                          f'Запас высоты   {vals["headroom"]} ряд.      Сдвигов   {vals["mobility"]}\n'+
                          f'Подвижные блоки    ×1   {vals["singles"]}      ×2   {vals["doubles"]}\n'+
-                         'Предметы    '+'   /   '.join(map(score,f.items))+'     •     Заблокированы')
+                         'Предметы    '+'   /   '.join(map(score,f.items))+('   •   Ракушки до 58 000' if self.shells.isChecked() else '   •   Заблокированы'))
         self.plan.setText('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'Подходящего хода нет')
 
     def scale(self):
@@ -348,7 +351,7 @@ class Main(Q.QMainWindow):
 
     def enable(self,*args):
         active=self.worker is not None
-        for obj in (self.watch,self.risk,self.target,self.unlimited,self.rewards,self.keep,self.version,self.openbtn,self.editbtn):
+        for obj in (self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.keep,self.version,self.openbtn,self.editbtn):
             obj.setEnabled(not active)
         self.limit.setEnabled(not active and not self.unlimited.isChecked())
         self.stop.setEnabled(active)
@@ -357,7 +360,7 @@ class Main(Q.QMainWindow):
     def start(self,auto):
         if self.worker or (auto and not self.risk.isChecked()):
             return
-        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked())
+        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked())
         self.worker=w
         self.enable()
         w.viewed.connect(self.showfield)
@@ -378,6 +381,7 @@ class Main(Q.QMainWindow):
         self.worker=None
         self.risk.setChecked(False)
         self.unlimited.setChecked(False)
+        self.shells.setChecked(False)
         self.enable()
         self.showNormal()
         self.reload()
@@ -416,7 +420,7 @@ def main():
         from .reward import references
         assert len(references())==6
         assert view.frame.valid and len(view.frame.blocks)==4
-        assert not view.go.isEnabled()
+        assert not view.go.isEnabled() and not view.shells.isChecked()
         if len(sys.argv)>2:
             assert view.grab().save(sys.argv[2])
         QTimer.singleShot(50,app.quit)

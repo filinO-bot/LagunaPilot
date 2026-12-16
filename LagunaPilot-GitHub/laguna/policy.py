@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
-"""Policy applies only to hypothetical analysis. The mouse adapter only drags tiles."""
+"""Policy applies only to hypothetical analysis. Live shell planning is in rescue.py."""
 from dataclasses import dataclass
 
 def consumable_allowed(*,round_rewards_complete,mode,ordinary_safe,saves_remaining_rewards,available):

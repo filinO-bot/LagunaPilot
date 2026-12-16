@@ -38,7 +38,7 @@ def number(im,rect,zone):
     for g in glyphs(im,rect,zone):
         best={}
         for z,d,m in templates():
-            if z==min(zone,2):
+            if z==min(zone,2) or (zone>=2 and z==1 and d not in ("0","3")):
                 best[d]=min(best.get(d,1),np.mean(m!=g))
         if len(best)<2:
             return

@@ -6,6 +6,8 @@ from .windows import StopRun
 from .reward import reward_button,reward_expected
 from .solver import Planner,TransitionModel
 from .model import settle,mask
+from .feedback import Feedback
+from .rescue import plan_rescue, SHELL_LIMIT
 
 def guard(f):
     if not f.valid:
@@ -24,7 +26,7 @@ def score_gain(before,after):
     delta=after.score-before.score
     return delta if delta>0 and after.total-before.total==delta else 0
 
-def fresh_deal(before,after,predictions):
+def fresh_deal(before,after,predictions,*,progress=False):
     """New observation boundary, never evidence of a particular unseen wave."""
     if (not after.valid or not after.rect or after.rect!=before.rect or
             after.size!=before.size or after.blocks==before.blocks or
@@ -35,11 +37,41 @@ def fresh_deal(before,after,predictions):
         return False
     if settle(after.blocks)!=after.blocks or 255 in mask(after.blocks):
         return False
-    # Extra waves can clear even a nearly full bottom row. Both orders
-    # must predict a low base or multiple clears before trusting a new deal.
+    # A clear before the wave can trigger a refill even when raising first
+    # would leave several rows. Require intermediate observations in that case.
+    early=predictions['clear_then_rise']
+    late=predictions['rise_then_clear']
+    if (progress and not early.dead and not late.dead and early.cleared>0
+            and all(b.y==9 for b in early.board)):
+        return True
     return all(not r.dead and r.cleared>0 and
                (all(b.y==9 for b in r.board) or r.cleared>=2)
                for r in (predictions['clear_then_rise'],predictions['rise_then_clear']))
+
+def recovery_evidence(before,after,peak,*,cascade=False):
+    """Independent confirmation for a ready position outside the transition model."""
+    if (not after.valid or not after.rect or before.rect!=after.rect or before.size!=after.size
+            or not after.blocks or not after.preview or mask(before.blocks)==mask(after.blocks)):
+        return None
+    gain=score_gain(before,after)
+    if gain and gain==peak:
+        return 'score'
+    # OCR may miss a digit on either counter for the entire settled position.
+    # Never infer the missing value or override a contradictory reading.
+    deltas=[b-a for a,b in ((before.score,after.score),(before.total,after.total))
+            if a is not None and b is not None]
+    new_wave=before.preview!=after.preview
+    if len(deltas)==1 and deltas[0]>0 and deltas[0]>=peak and (new_wave or cascade):
+        return 'single_counter'
+    if not deltas and cascade and new_wave and len(after.blocks)>=4:
+        return 'cascade_geometry'
+    if peak or not new_wave or any(deltas):
+        return None
+    # Without points, require exactly the visible incoming material and a changed preview.
+    widths=lambda blocks:sorted(b.w for b in blocks)
+    if widths(after.blocks)==sorted(widths(before.blocks)+[w for x,w in before.preview]):
+        return 'wave'
+    return None
 
 def describe(move):
     b=move.block
@@ -48,10 +80,11 @@ def describe(move):
     return f'{color} × {b.w}   {arrow}   {abs(move.x-b.x)} кл.   ·   ряд {b.y+1}, столбец {b.x+1}'
 
 class Controller:
-    def __init__(self,source,adapter,store,notify,*,keep=False,version='unknown',decoder=parse,wait_limit=6.,poll=.36,rewards=True):
+    def __init__(self,source,adapter,store,notify,*,keep=False,version='unknown',decoder=parse,wait_limit=6.,poll=.36,rewards=True,shells=False):
         self.source=source
         self.adapter=adapter
         self.rewards=rewards
+        self.shells=shells and adapter is not None
         self.receipts=0
         self.store=store
         self.notify=notify
@@ -66,9 +99,10 @@ class Controller:
         self.model=TransitionModel()
         self.planner=Planner()
 
-    def stable(self,anchor=None,move=None):
+    def stable(self,anchor=None,move=None,rescue=None):
         """Reacquire an occluded board without issuing another gesture."""
         post=move is not None
+        waiting=post or rescue is not None
         outcomes=dict(self.model.outcomes(anchor,move)) if post else {}
         expect=bool(post and self.rewards and self.adapter is not None and
                     reward_expected(anchor,outcomes))
@@ -79,7 +113,7 @@ class Controller:
         retry_at=0
         parked=False
         start=last_poll=time.monotonic()
-        deadline=start+(self.cascade_limit if post else self.limit)
+        deadline=start+(self.cascade_limit if waiting else self.limit)
         hard_stop=start+max(120.,self.cascade_limit)
         last=None
         count=0
@@ -106,10 +140,12 @@ class Controller:
                 parked=True
             if anchor and f.size!=anchor.size:
                 raise StopRun('Изменился размер кадра')
-            if post:
+            if waiting:
                 # During a flash the cells can be unreadable but both counters visible.
                 gain=score_gain(anchor,f) if f.rect and f.rect==anchor.rect else 0
                 if gain==last_gain and gain>peak_gain:
+                    if peak_gain:
+                        info['score_progress']=True
                     peak_gain=gain
                     info['score_gain']=gain
                     deadline=min(hard_stop,now+self.cascade_limit)
@@ -152,20 +188,20 @@ class Controller:
                 info['missing']+=1
             elif not f.valid:
                 cause=' · '.join(f.warnings[:2])
-            elif post and f.key==anchor.key:
+            elif waiting and f.key==anchor.key:
                 cause='поле не изменилось'
             else:
-                if post:
+                if waiting:
                     info['changed']=True
                 # Reset the quiet period while points are still ticking up.
-                key=(f.key,f.score,f.total) if post else f.key
+                key=(f.key,f.score,f.total,f.items if rescue else ()) if waiting else f.key
                 if last==key:
                     count+=1
                 else:
                     count=1
                     last=key
                     since=now
-                if post and count==2 and f.key not in seen:
+                if waiting and count==2 and f.key not in seen:
                     seen.add(f.key)
                     info['positions']=len(seen)
                     deadline=min(hard_stop,now+self.cascade_limit)
@@ -174,6 +210,11 @@ class Controller:
                         raise StopRun('Верхняя граница занята')
                     if 255 in mask(f.blocks) or settle(f.blocks)!=f.blocks:
                         cause='ряды ещё падают или заполнены'
+                    elif rescue is not None:
+                        if rescue.confirmed(anchor,f) and now-since>=3.0:
+                            guard(f)
+                            return im,f
+                        cause='эффект ракушки не подтверждён'
                     elif not post:
                         guard(f)
                         return im,f
@@ -197,13 +238,21 @@ class Controller:
                                 guard(f)
                                 return im,f
                             cause='ожидание окончания каскада'
-                        elif not matches and fresh_deal(anchor,f,outcomes):
-                            if now-since>=3.0 and count>=6 and score_gain(anchor,f)==peak_gain:
+                        elif not matches and fresh_deal(anchor,f,outcomes,progress=(len(seen)>=2 or info.get('score_progress',False))):
+                            if now-since>=5.0 and count>=6 and score_gain(anchor,f)==peak_gain:
                                 guard(f)
                                 info.update(fresh_deal=True,last='поле устойчиво после каскада')
                                 return im,f
                             cause='проверяю новое заполнение поля'
                         else:
+                            clear=outcomes['clear_then_rise']
+                            cascade=not clear.dead and clear.cleared>0 and len(seen)>=2
+                            evidence=recovery_evidence(anchor,f,peak_gain,cascade=cascade)
+                            quiet={'single_counter':7.,'cascade_geometry':9.}.get(evidence,6.)
+                            if evidence and count>=8 and now-since>=quiet:
+                                guard(f)
+                                info.update(recovered=evidence,quiet=round(now-since,2),last='поле проверено заново')
+                                return im,f
                             cause='результат не совпал с расчётом'
                 info['last']=cause
                 self.source.wait(.18)
@@ -213,6 +262,8 @@ class Controller:
             info['unstable']+=1
             info['last']=cause
             self.source.wait(.18)
+        if rescue is not None:
+            raise StopRun('Нет подтверждения расхода ракушки. Повторного нажатия не было')
         if post:
             raise StopRun(f'Ожидание {now-start:.1f} с · {cause}. Ход не повторялся')
         raise StopRun(f'Не удалось подтвердить поле · {cause}')
@@ -223,9 +274,11 @@ class Controller:
         if limit is not None and (type(limit) is not int or limit<1):
             raise ValueError('Недопустимый лимит')
         s=db.start("Автопилот" if auto else "Наблюдение",self.version)
-        n=wave=0
+        n=wave=recoveries=0
         continuous=True
+        rescued=False
         try:
+            feedback=Feedback(db.db,self.version) if auto else None
             im,f=self.stable()
             idx=db.event(s,f,"Исходное поле",0 if auto else None,0 if auto else None,save=auto)
             if self.wait_info.get('reward_ok'):
@@ -234,9 +287,13 @@ class Controller:
                 db.crop(im,f,idx)
             last_seen=time.monotonic()
             while True:
+                if f.score is not None and f.score>=SHELL_LIMIT:
+                    self.shells=False
                 fc=db.report(s) if continuous else {}
                 options=self.planner.choose(f,fc)
                 choices=[c for c in options if not c.dead]
+                if auto:
+                    choices=feedback.rank(f,choices)
                 self.notify(im,f,choices,n,wave if auto else None,s)
                 if not auto:
                     while True:
@@ -259,8 +316,33 @@ class Controller:
                     reason=f"Лимит достигнут · Ходы {n}  /  Волны {wave if continuous else 'не все учтены'}"
                     if self.receipts:
                         reason+=f'  /  Награды ОК {self.receipts}'
+                    if recoveries:
+                        reason+=f'  /  Восстановлений {recoveries}'
                     db.finish(s,reason,continuous)
                     return reason
+                if not choices and self.shells and not rescued:
+                    plan=plan_rescue(f)
+                    if plan:
+                        for _ in range(2):
+                            self.source.wait(.22)
+                            check=self.decoder(self.source.grab())
+                            guard(check)
+                            if check!=f:
+                                raise StopRun("Поле, счёт или запас изменились до расхода ракушки")
+                        db.event(s,f,'План · '+plan.name,n,wave,result=plan)
+                        self.adapter.use_shell(f,plan)
+                        self.source.wait(.55)
+                        im,after=self.stable(anchor=f,rescue=plan)
+                        continuous=False
+                        wave=None
+                        rescued=True
+                        idx=db.event(s,after,plan.name,n,None,result=self.wait_info)
+                        if self.keep:
+                            db.crop(im,after,idx)
+                        f=after
+                        last_seen=time.monotonic()
+                        continue
+                    raise StopRun('Нет безопасного сдвига. Проверьте счёт, запас и возможность разделения')
                 if not choices:
                     raise StopRun('Не найден безопасный сдвиг в пределах поиска')
                 move=choices[0].move
@@ -281,15 +363,20 @@ class Controller:
                     im,after=self.stable(anchor=f,move=move)
                 except StopRun:
                     if self.last_frame is not None:
+                        self.wait_info.update(counters=[f.score,f.total,self.last_frame.score,self.last_frame.total])
                         db.event(s,self.last_frame,'Ожидание прервано',n,None,move,predictions,self.wait_info)
                     raise
                 last_seen=time.monotonic()
                 if self.wait_info.get('reward_ok'):
                     db.event(s,after,'Награда · ОК',n,None,result=self.wait_info)
-                if self.wait_info.get('fresh_deal'):
+                rescued=False
+                if self.wait_info.get('fresh_deal') or self.wait_info.get('recovered'):
+                    recoveries+=1
+                    self.wait_info['feedback_v1']=feedback.observe(f,choices[0],after)
+                    kind='Новое поле после очистки' if self.wait_info.get('fresh_deal') else 'Поле восстановлено'
                     continuous=False
                     wave=None
-                    idx=db.event(s,after,'Новое поле после очистки',n,None,move,predictions,self.wait_info)
+                    idx=db.event(s,after,kind,n,None,move,predictions,self.wait_info)
                     if self.keep:
                         db.crop(im,after,idx)
                     f=after

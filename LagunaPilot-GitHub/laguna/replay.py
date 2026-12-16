@@ -15,6 +15,9 @@ def frame(data):
 def verify_record(steps):
     report=[]
     for prev,nxt in zip(steps,steps[1:]):
+        if nxt.get('kind') in ('Золотая ракушка','Бирюзовая ракушка'):
+            report.append(dict(matches=[],item=nxt['kind']))
+            continue
         a=nxt['action']
         move=Move(Block(**a['block']),a['x'])
         matches=TransitionModel().verify(frame(prev),move,frame(nxt))
@@ -57,7 +60,9 @@ def replay(path):
         # Every run is separate, even on the same date.
         groups={}
         for row in data['events']:
-            if row['kind'] in ('Исходное поле','Сдвиг','Новое поле после очистки') and row['move_index'] is not None:
+            if row['kind'] in ('Золотая ракушка','Бирюзовая ракушка'):
+                groups.setdefault(row['session'],[]).append(row)
+            elif row['kind'] in ('Исходное поле','Сдвиг','Новое поле после очистки','Поле восстановлено') and row['move_index'] is not None:
                 groups.setdefault(row['session'],[]).append(row)
     else:
         groups={'sample':data}
@@ -65,7 +70,7 @@ def replay(path):
     for name,steps in groups.items():
         checks=verify_record(steps)
         item={'observed':checks}
-        continuous=all(v.get('kind')!='Новое поле после очистки' for v in steps)
+        continuous=all(v.get('kind') in (None,'Исходное поле','Сдвиг') for v in steps)
         if continuous and checks and all(c['matches'] and not any(k=='no_rise' or k.startswith('refill_') for k,v in c['matches']) for c in checks):
             waves=[frame(v).preview for v in steps[:-1]]
             item['counterfactual']={order:compare(frame(steps[0]).blocks,waves,order)
