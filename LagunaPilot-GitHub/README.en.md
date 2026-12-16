@@ -33,7 +33,13 @@ Setup creates a local `.venv`, downloads pinned dependencies from PyPI and runs 
 3. Automatic reward confirmation is enabled by default. Autopilot can press **Ок** on a recognized Russian **НАГРАДЫ** panel at startup or after a move. If the panel persists, it can retry once after verifying it again.
 4. Start the mode and switch to the game within **6 seconds**. Keep the mouse free and the window stationary while Autopilot runs.
 
-**Hold F8 to stop** until the assistant returns. Losing focus also stops the session. Input already delivered to the game cannot be undone. The app does not start new rounds, purchase attempts or use consumables.
+**Hold F8 to stop** until the assistant returns. Losing focus also stops the session. Input already delivered to the game cannot be undone. The app does not start new rounds or purchase attempts.
+
+## Changes in 0.8
+
+- When a prediction fails, Autopilot checks the new board before planning another move. If one score counter is unreadable, a rise in the other counter plus a changed preview or evidence of a cascade can confirm progress. Conflicting readings may still stop the session.
+- Recovery history stays on your computer. It helps rank safe moves in similar positions. The app does not retry unconfirmed drags.
+- **Тратить ракушки в тупике до 58 000 очков** allows spending a gold or turquoise shell when no safe slide is available and the round score is below 58,000. Autopilot checks stock and simulates splitting the blocks first. It can use at most one shell before the next slide. This option starts off and resets after each session. The music box is never used.
 
 ## Troubleshooting
 
