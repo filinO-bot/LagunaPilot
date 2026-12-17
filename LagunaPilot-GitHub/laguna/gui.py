@@ -64,22 +64,22 @@ def row(*items):
 class Worker(QThread):
     viewed=Signal(object,object,object,int,object,str)
     status=Signal(str)
-    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells):
+    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells,lenient=False):
         super().__init__()
-        self.args=(path,auto,browser,keep,limit,version,rewards,shells)
+        self.args=(path,auto,browser,keep,limit,version,rewards,shells,lenient)
         self.cancel=threading.Event()
         self.reason=''
     def run(self):
         db=None
         try:
-            path,auto,browser,keep,limit,version,rewards,shells=self.args
+            path,auto,browser,keep,limit,version,rewards,shells,lenient=self.args
             db=ObservationStore(path)
             source=CaptureProvider(self.cancel,browser)
             for n in range(6,0,-1):
                 self.status.emit(f'Open the game board within {n} s   ·   F8 to cancel')
                 source.wait(1,False)
             self.status.emit('Autopilot running   ·   F8 to stop' if auto else 'Observing')
-            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells)
+            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells,lenient=lenient)
             self.reason=bot.run(limit)
         except StopRun as e:
             self.reason=str(e)
@@ -95,7 +95,9 @@ class Main(Q.QMainWindow):
         self.path=folder/'laguna.sqlite'
         self.worker=None
         self.setWindowTitle('Laguna Pilot • Octopus Invasion')
-        self.resize(1000,814)
+        # The controls column needs ~850 px; never smaller than that, never taller than the screen.
+        room=Q.QApplication.primaryScreen().availableGeometry().height()-60
+        self.resize(1000,max(850,min(950,room)))
         self.setMinimumSize(840,665)
         self.setStyleSheet(STYLE)
         root=Q.QWidget()
@@ -164,6 +166,10 @@ class Main(Q.QMainWindow):
         self.shells=Q.QCheckBox('Spend shells when stuck, up to 58,000 points')
         self.shells.setToolTip('Only when there is no safe move. Golden shell first, then turquoise if golden does not fit. At most one until the next move. The music box is not used.')
         right.addWidget(self.shells)
+        self.lenient=Q.QCheckBox('Continue after unexpected cascades')
+        self.lenient.setToolTip('Accept a board the model did not predict when both score counters rose by the same amount')
+        self.lenient.setChecked(True)
+        right.addWidget(self.lenient)
         right.addWidget(label('Open a round already in progress. The window minimizes while running. You have 6 seconds to switch to the game.','muted'))
         self.risk=Q.QCheckBox('I understand the Steam account ban risk')
         self.target.currentIndexChanged.connect(self.risk_reset)
@@ -350,7 +356,7 @@ class Main(Q.QMainWindow):
 
     def enable(self,*args):
         active=self.worker is not None
-        for obj in (self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.keep,self.version,self.openbtn,self.editbtn):
+        for obj in (self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.lenient,self.keep,self.version,self.openbtn,self.editbtn):
             obj.setEnabled(not active)
         self.limit.setEnabled(not active and not self.unlimited.isChecked())
         self.stop.setEnabled(active)
@@ -359,7 +365,7 @@ class Main(Q.QMainWindow):
     def start(self,auto):
         if self.worker or (auto and not self.risk.isChecked()):
             return
-        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked())
+        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked(),self.lenient.isChecked())
         self.worker=w
         self.enable()
         w.viewed.connect(self.showfield)

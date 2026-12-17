@@ -46,6 +46,9 @@ def locate(im):
     k=min(1,1250/h)
     small=cv2.resize(im,None,fx=k,fy=k,interpolation=cv2.INTER_AREA) if k<1 else im
     cream=cv2.inRange(small,(183,202,210),(230,241,252))
+    # Flying notes and effects can cut the border into pieces: close gaps up to ~1.25% of the height (larger kernels merge outside objects).
+    gap=max(3,round(small.shape[0]*.0125)|1)
+    cream=cv2.morphologyEx(cream,cv2.MORPH_CLOSE,np.ones((gap,gap),np.uint8))
     contours,_=cv2.findContours(cream,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
     found=[]
     for cnt in contours:
