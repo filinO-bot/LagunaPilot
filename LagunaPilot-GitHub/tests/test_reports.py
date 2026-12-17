@@ -39,9 +39,38 @@ def test_journal_offscreen(tmp_path):
     view=Main(tmp_path)
     view.show()
     app.processEvents()
+    assert view.target.count()==2
+    assert not view.keep.isChecked() and '1 GiB' in view.keep.text()
     assert not view.go.isEnabled()
     view.tabs.setCurrentIndex(1)
     view.chart()
     assert 'Previews' in view.analysis.text()
     view.close()
 
+
+
+def test_capture_retention(tmp_path,monkeypatch):
+    from pathlib import Path
+    from types import SimpleNamespace
+    import time
+    db=ObservationStore(tmp_path/'history.sqlite')
+    folder=tmp_path/'frames'
+    folder.mkdir()
+    sizes=[600,424,1,1]
+    for i in range(4):
+        (folder/f'field-{i}.png').write_bytes(b'test')
+    real=Path.stat
+    def fake_stat(path,*args,**kwargs):
+        if path.parent==folder and path.stem in {f'field-{i}' for i in range(4)}:
+            i=int(path.stem[-1])
+            return SimpleNamespace(st_size=sizes[i]*1024**2,st_mtime=time.time()-i-10)
+        return real(path,*args,**kwargs)
+    with monkeypatch.context() as m:
+        m.setattr(Path,'stat',fake_stat)
+        m.setattr('laguna.store.cv2.imencode',lambda *a:(False,None))
+        db.crop(example(),parse(example()),10)
+    assert sorted(p.name for p in folder.iterdir())==['field-0.png','field-1.png']
+    os.utime(folder/'field-1.png',(0,0))
+    db.crop(example(),parse(example()),10)
+    assert not (folder/'field-1.png').exists()
+    db.close()
