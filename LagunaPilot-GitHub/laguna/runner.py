@@ -13,11 +13,11 @@ def guard(f):
     if not f.valid:
         raise StopRun(' · '.join(f.warnings[:2]))
     if any(b.y==0 for b in f.blocks):
-        raise StopRun("Верхняя граница занята")
+        raise StopRun("Top border is occupied")
     if 255 in mask(f.blocks) or settle(f.blocks)!=f.blocks:
-        raise StopRun("Поле ещё движется или механика не совпадает")
+        raise StopRun("Board is still moving or mechanics do not match")
     if any(b.w>4 for b in f.blocks) or not f.preview:
-        raise StopRun("Проверьте разметку")
+        raise StopRun("Check the layout")
 
 def score_gain(before,after):
     """Use both counters. One misread digit must not confirm a cascade."""
@@ -75,9 +75,9 @@ def recovery_evidence(before,after,peak,*,cascade=False):
 
 def describe(move):
     b=move.block
-    color={'orange':'Оранжевый','pink':'Розовый','green':'Зелёный','purple':'Фиолетовый','shell':'Ракушка'}.get(b.color,'Блок')
+    color={'orange':'Orange','pink':'Pink','green':'Green','purple':'Purple','shell':'Shell'}.get(b.color,'Block')
     arrow='→' if move.x>b.x else '←'
-    return f'{color} × {b.w}   {arrow}   {abs(move.x-b.x)} кл.   ·   ряд {b.y+1}, столбец {b.x+1}'
+    return f'{color} × {b.w}   {arrow}   {abs(move.x-b.x)} cells   ·   row {b.y+1}, column {b.x+1}'
 
 class Controller:
     def __init__(self,source,adapter,store,notify,*,keep=False,version='unknown',decoder=parse,wait_limit=6.,poll=.36,rewards=True,shells=False):
@@ -121,11 +121,11 @@ class Controller:
         self.last_frame=None
         self.wait_info={'missing':0, 'unstable':0, 'changed':False}
         info=self.wait_info
-        cause='начальное поле не распознано'
+        cause='initial board not recognized'
         while True:
             now=time.monotonic()
             if now-last_poll>5:
-                raise StopRun('Пропуск наблюдений. Сеанс прерван')
+                raise StopRun('Missed observations. Session aborted')
             last_poll=now
             info['seconds']=round(now-start,2)
             if now>=deadline:
@@ -135,11 +135,11 @@ class Controller:
             self.last_frame=f
             if (now-start>3 and f.rect and not f.valid and not parked and
                     callable(getattr(type(self.adapter),'park',None)) and
-                    any(w.startswith('Неясная клетка') for w in f.warnings)):
+                    any(w.startswith('Unclear cell') for w in f.warnings)):
                 self.adapter.park(f)
                 parked=True
             if anchor and f.size!=anchor.size:
-                raise StopRun('Изменился размер кадра')
+                raise StopRun('Frame size changed')
             if waiting:
                 # During a flash the cells can be unreadable but both counters visible.
                 gain=score_gain(anchor,f) if f.rect and f.rect==anchor.rect else 0
@@ -181,15 +181,15 @@ class Controller:
             else:
                 button=None
             if not f.rect:
-                cause='после ОК поле не вернулось' if info.get('reward_ok') else 'рамка не вернулась'
+                cause='board did not return after OK' if info.get('reward_ok') else 'frame did not return'
                 info['missing']+=1
             elif anchor and f.rect!=anchor.rect:
-                cause='рамка смещена'
+                cause='frame shifted'
                 info['missing']+=1
             elif not f.valid:
                 cause=' · '.join(f.warnings[:2])
             elif waiting and f.key==anchor.key:
-                cause='поле не изменилось'
+                cause='board did not change'
             else:
                 if waiting:
                     info['changed']=True
@@ -207,14 +207,14 @@ class Controller:
                     deadline=min(hard_stop,now+self.cascade_limit)
                 if count>=3:
                     if any(b.y==0 for b in f.blocks):
-                        raise StopRun('Верхняя граница занята')
+                        raise StopRun('Top border is occupied')
                     if 255 in mask(f.blocks) or settle(f.blocks)!=f.blocks:
-                        cause='ряды ещё падают или заполнены'
+                        cause='rows still falling or full'
                     elif rescue is not None:
                         if rescue.confirmed(anchor,f) and now-since>=3.0:
                             guard(f)
                             return im,f
-                        cause='эффект ракушки не подтверждён'
+                        cause='shell effect not confirmed'
                     elif not post:
                         guard(f)
                         return im,f
@@ -237,13 +237,13 @@ class Controller:
                             if now-since>=quiet:
                                 guard(f)
                                 return im,f
-                            cause='ожидание окончания каскада'
+                            cause='waiting for cascade to end'
                         elif not matches and fresh_deal(anchor,f,outcomes,progress=(len(seen)>=2 or info.get('score_progress',False))):
                             if now-since>=5.0 and count>=6 and score_gain(anchor,f)==peak_gain:
                                 guard(f)
-                                info.update(fresh_deal=True,last='поле устойчиво после каскада')
+                                info.update(fresh_deal=True,last='board stable after cascade')
                                 return im,f
-                            cause='проверяю новое заполнение поля'
+                            cause='checking new board fill'
                         else:
                             clear=outcomes['clear_then_rise']
                             cascade=not clear.dead and clear.cleared>0 and len(seen)>=2
@@ -251,9 +251,9 @@ class Controller:
                             quiet={'single_counter':7.,'cascade_geometry':9.}.get(evidence,6.)
                             if evidence and count>=8 and now-since>=quiet:
                                 guard(f)
-                                info.update(recovered=evidence,quiet=round(now-since,2),last='поле проверено заново')
+                                info.update(recovered=evidence,quiet=round(now-since,2),last='board re-verified')
                                 return im,f
-                            cause='результат не совпал с расчётом'
+                            cause='result did not match the calculation'
                 info['last']=cause
                 self.source.wait(.18)
                 continue
@@ -263,17 +263,17 @@ class Controller:
             info['last']=cause
             self.source.wait(.18)
         if rescue is not None:
-            raise StopRun('Нет подтверждения расхода ракушки. Повторного нажатия не было')
+            raise StopRun('Shell use not confirmed. It was not pressed again')
         if post:
-            raise StopRun(f'Ожидание {now-start:.1f} с · {cause}. Ход не повторялся')
-        raise StopRun(f'Не удалось подтвердить поле · {cause}')
+            raise StopRun(f'Waited {now-start:.1f} s · {cause}. Move was not repeated')
+        raise StopRun(f'Could not confirm the board · {cause}')
 
     def run(self,limit=30):
         db=self.store
         auto=self.adapter is not None
         if limit is not None and (type(limit) is not int or limit<1):
-            raise ValueError('Недопустимый лимит')
-        s=db.start("Автопилот" if auto else "Наблюдение",self.version)
+            raise ValueError('Invalid limit')
+        s=db.start("Autopilot" if auto else "Observation",self.version)
         n=wave=recoveries=0
         continuous=True
         rescued=False
@@ -299,7 +299,7 @@ class Controller:
                     while True:
                         self.source.wait(self.poll)
                         if time.monotonic()-last_seen>1800:
-                            raise StopRun("Длинная пауза. Начните новую запись")
+                            raise StopRun("Long pause. Start a new recording")
                         img=self.source.grab()
                         new=self.decoder(img)
                         if not new.valid or new.key!=f.key:
@@ -313,11 +313,11 @@ class Controller:
                         db.crop(im,f,idx)
                     continue
                 if limit is not None and n>=limit:
-                    reason=f"Лимит достигнут · Ходы {n}  /  Волны {wave if continuous else 'не все учтены'}"
+                    reason=f"Limit reached · Moves {n}  /  Waves {wave if continuous else 'not all counted'}"
                     if self.receipts:
-                        reason+=f'  /  Награды ОК {self.receipts}'
+                        reason+=f'  /  Rewards OK {self.receipts}'
                     if recoveries:
-                        reason+=f'  /  Восстановлений {recoveries}'
+                        reason+=f'  /  Recoveries {recoveries}'
                     db.finish(s,reason,continuous)
                     return reason
                 if not choices and self.shells and not rescued:
@@ -328,7 +328,7 @@ class Controller:
                             check=self.decoder(self.source.grab())
                             guard(check)
                             if check!=f:
-                                raise StopRun("Поле, счёт или запас изменились до расхода ракушки")
+                                raise StopRun("Board, score or stock changed before the shell was used")
                         db.event(s,f,'План · '+plan.name,n,wave,result=plan)
                         self.adapter.use_shell(f,plan)
                         self.source.wait(.55)
@@ -342,9 +342,9 @@ class Controller:
                         f=after
                         last_seen=time.monotonic()
                         continue
-                    raise StopRun('Нет безопасного сдвига. Проверьте счёт, запас и возможность разделения')
+                    raise StopRun('No safe move. Check the score, the stock and whether splitting is possible')
                 if not choices:
-                    raise StopRun('Не найден безопасный сдвиг в пределах поиска')
+                    raise StopRun('No safe shift found within the search range')
                 move=choices[0].move
                 predictions={name:result for name,result in self.model.outcomes(f,move)}
                 db.event(s,f,'План',n,wave,move,predictions)
@@ -353,9 +353,9 @@ class Controller:
                     _,check=self.stable(anchor=f)
                 guard(check)
                 if check.key!=f.key or check.size!=f.size:
-                    raise StopRun("Поле изменилось до хода")
+                    raise StopRun("Board changed before the move")
                 if time.monotonic()-last_seen>20:
-                    raise StopRun("Долгая пауза перед ходом")
+                    raise StopRun("Long pause before the move")
                 self.adapter.drag(check,move)
                 n+=1
                 self.source.wait(.55)
@@ -387,7 +387,7 @@ class Controller:
                     idx=db.event(s,after,"Расхождение",n,None,move,predictions,matches)
                     if self.keep:
                         db.crop(im,after,idx)
-                    raise StopRun("Ход не подтверждён моделью. Записано расхождение")
+                    raise StopRun("Move not confirmed by the model. Discrepancy recorded")
                 advanced=rise.pop()
                 if any(k.startswith('refill_') for k,c in matches):
                     # The ordering of extra arrivals is unknown. Preserve the confirmed

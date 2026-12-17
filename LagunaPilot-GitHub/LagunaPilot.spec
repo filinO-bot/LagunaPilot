@@ -5,7 +5,7 @@ a = Analysis(
     ['launch.py'],
     pathex=[],
     binaries=[],
-    datas=[('laguna/reward_templates.json', 'laguna'), ('LICENSE', '.'), ('laguna/digits.json', 'laguna')],
+    datas=[('laguna/reward_templates.json', 'laguna'), ('laguna/reward_templates_en.json', 'laguna'), ('LICENSE', '.'), ('laguna/digits.json', 'laguna')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

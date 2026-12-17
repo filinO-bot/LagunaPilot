@@ -71,3 +71,16 @@ def test_pointer_mask():
         result=parse(covered,cursor=(x,y))
         assert result.valid and result.key==original.key
 
+
+def test_english_reward_templates():
+    from laguna.reward import references_en
+    assert [p.shape for p in references_en()]==[p.shape for p in references()]
+
+@pytest.mark.parametrize("name,expected",[("before",58041),("after",58247)])
+def test_total_score_english_client(name,expected):
+    """Total Score label is shorter in the English client: the first digit used to be cut off."""
+    from laguna import digits
+    strip=cv2.imread(str(__import__("pathlib").Path(__file__).parent/"data"/f"total_en_{name}.png"))
+    canvas=np.zeros((1200,1920,3),np.uint8)
+    canvas[855:890,40:260]=strip
+    assert digits.number(canvas,(576,106,767,942),1)==expected

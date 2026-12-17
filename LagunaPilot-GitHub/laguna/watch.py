@@ -13,7 +13,7 @@ def watch(folder,interval=.8,order='clear_then_rise'):
     def notify(im,f,choices,n,w,s):
         print(s[:8],f.preview,describe(choices[0].move) if choices else '—',flush=True)
     try:
-        print('Откройте игру за 6 секунд. Остановка F8.')
+        print('Open the game within 6 seconds. Stop with F8.')
         source.wait(6,False)
         Controller(source,None,db,notify,keep=True,poll=interval).run()
     except StopRun as e:

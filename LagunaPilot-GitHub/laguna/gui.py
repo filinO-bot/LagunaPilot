@@ -76,9 +76,9 @@ class Worker(QThread):
             db=ObservationStore(path)
             source=CaptureProvider(self.cancel,browser)
             for n in range(6,0,-1):
-                self.status.emit(f'Откройте поле игры за {n} с   ·   F8 для отмены')
+                self.status.emit(f'Open the game board within {n} s   ·   F8 to cancel')
                 source.wait(1,False)
-            self.status.emit('Автопилот работает   ·   F8 для остановки' if auto else 'Идёт наблюдение')
+            self.status.emit('Autopilot running   ·   F8 to stop' if auto else 'Observing')
             bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells)
             self.reason=bot.run(limit)
         except StopRun as e:
@@ -94,7 +94,7 @@ class Main(Q.QMainWindow):
         super().__init__()
         self.path=folder/'laguna.sqlite'
         self.worker=None
-        self.setWindowTitle('Laguna Pilot • Нашествие осьминожек')
+        self.setWindowTitle('Laguna Pilot • Octopus Invasion')
         self.resize(1000,814)
         self.setMinimumSize(840,665)
         self.setStyleSheet(STYLE)
@@ -104,13 +104,13 @@ class Main(Q.QMainWindow):
         body.setContentsMargins(22,14,22,16)
         title=label('Laguna Pilot','title')
         title.setWordWrap(False)
-        sub=label('НАШЕСТВИЕ ОСЬМИНОЖЕК     /     0.8','section')
+        sub=label('OCTOPUS INVASION     /     0.8','section')
         sub.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         body.addLayout(row(title,sub))
         self.tabs=Q.QTabWidget()
         body.addWidget(self.tabs,1)
         live=Q.QWidget()
-        self.tabs.addTab(live,'Партия')
+        self.tabs.addTab(live,'Round')
         cols=Q.QHBoxLayout(live)
         cols.setSpacing(20)
         cols.setContentsMargins(0,12,0,8)
@@ -122,8 +122,8 @@ class Main(Q.QMainWindow):
         self.image.setAlignment(Qt.AlignCenter)
         self.image.setSizePolicy(Q.QSizePolicy.Ignored,Q.QSizePolicy.Ignored)
         left.addWidget(self.image,1)
-        self.openbtn=button('Открыть кадр',self.open_file)
-        self.editbtn=button('Правка разметки',self.correct)
+        self.openbtn=button('Open frame',self.open_file)
+        self.editbtn=button('Edit layout',self.correct)
         left.addLayout(row(self.openbtn,self.editbtn))
         controls=Q.QWidget()
         scroll=Q.QScrollArea()
@@ -134,49 +134,49 @@ class Main(Q.QMainWindow):
         right=Q.QVBoxLayout(controls)
         right.setContentsMargins(0,0,8,0)
         right.setSpacing(10)
-        right.addWidget(label('СОСТОЯНИЕ ПОЛЯ','section'))
+        right.addWidget(label('BOARD STATE','section'))
         self.details=label('','info')
         right.addWidget(self.details)
-        right.addWidget(label('ВАРИАНТЫ ХОДА   /   МОДЕЛЬ НЕ ПРОВЕРЕНА','section'))
+        right.addWidget(label('MOVE OPTIONS   /   MODEL UNVERIFIED','section'))
         self.plan=label('','info')
         right.addWidget(self.plan)
-        right.addWidget(label('УПРАВЛЕНИЕ','section'))
+        right.addWidget(label('CONTROLS','section'))
         self.target=Q.QComboBox()
-        self.target.addItems(['Окно LagunaRosa.exe','Вкладка Laguna Rosa в браузере'])
+        self.target.addItems(['LagunaRosa.exe window','Laguna Rosa tab in browser'])
         right.addWidget(self.target)
         self.limit=Q.QSpinBox()
         self.limit.setRange(1,1000)
         self.limit.setValue(1)
         self.version=Q.QLineEdit()
-        self.version.setPlaceholderText('Версия игры, если известна')
+        self.version.setPlaceholderText('Game version, if known')
         self.version.setMaxLength(32)
-        self.unlimited=Q.QCheckBox('Без лимита')
-        self.unlimited.setToolTip('До F8, окончания партии или ошибки проверки поля')
+        self.unlimited=Q.QCheckBox('No limit')
+        self.unlimited.setToolTip('Until F8, end of round or a board check error')
         self.unlimited.toggled.connect(self.enable)
         self.limit.setMinimumWidth(82)
-        right.addLayout(row(label('Лимит ходов'),self.limit,self.unlimited))
+        right.addLayout(row(label('Move limit'),self.limit,self.unlimited))
         right.addWidget(self.version)
-        self.keep=Q.QCheckBox('Сохранять поле локально • 7 дней, до 120 МБ')
+        self.keep=Q.QCheckBox('Save board locally • 7 days, up to 120 MB')
         right.addWidget(self.keep)
-        self.rewards=Q.QCheckBox('Нажимать «Ок» после награды за ракушку')
+        self.rewards=Q.QCheckBox('Press “OK” after a shell reward')
         self.rewards.setChecked(True)
         right.addWidget(self.rewards)
-        self.shells=Q.QCheckBox('Тратить ракушки в тупике до 58 000 очков')
-        self.shells.setToolTip('Только при отсутствии безопасного сдвига. Сначала золотая, затем бирюзовая, если золотая не подходит. Не более одной до следующего хода. Шкатулка не используется.')
+        self.shells=Q.QCheckBox('Spend shells when stuck, up to 58,000 points')
+        self.shells.setToolTip('Only when there is no safe move. Golden shell first, then turquoise if golden does not fit. At most one until the next move. The music box is not used.')
         right.addWidget(self.shells)
-        right.addWidget(label('Откройте начатую партию. После запуска окно свернётся на время работы. У вас будет 6 секунд для переключения в игру.','muted'))
-        self.risk=Q.QCheckBox('Понимаю риск блокировки аккаунта в Steam')
+        right.addWidget(label('Open a round already in progress. The window minimizes while running. You have 6 seconds to switch to the game.','muted'))
+        self.risk=Q.QCheckBox('I understand the Steam account ban risk')
         self.target.currentIndexChanged.connect(self.risk_reset)
         self.risk.toggled.connect(self.enable)
         right.addWidget(self.risk)
-        self.watch=button('Наблюдать',lambda:self.start(False))
-        self.go=button('Запустить автопилот',lambda:self.start(True),'start')
+        self.watch=button('Observe',lambda:self.start(False))
+        self.go=button('Start autopilot',lambda:self.start(True),'start')
         right.addLayout(row(self.watch,self.go))
         right.addStretch()
         self.journal()
         self.tabs.currentChanged.connect(self.reload)
-        self.status=label('Демонстрация   ·   Управление выключено','status')
-        self.stop=button('Стоп   F8',self.halt,'stop')
+        self.status=label('Demo   ·   Control disabled','status')
+        self.stop=button('Stop   F8',self.halt,'stop')
         bottom=row(self.status,self.stop)
         bottom.setStretch(0,1)
         body.addLayout(bottom)
@@ -186,14 +186,14 @@ class Main(Q.QMainWindow):
         self.enable()
         im=example()
         f=parse(im)
-        self.showfield(im,f,Planner().choose(f) if f.valid else [],0,None,'ПРИМЕР')
+        self.showfield(im,f,Planner().choose(f) if f.valid else [],0,None,'SAMPLE')
 
     def journal(self):
         page=Q.QWidget()
-        self.tabs.addTab(page,'Журнал и волны')
+        self.tabs.addTab(page,'Log and waves')
         lay=Q.QVBoxLayout(page)
         self.table=Q.QTableWidget(0,5)
-        self.table.setHorizontalHeaderLabels(['Начало','Режим','Ходы','Волны','Завершение'])
+        self.table.setHorizontalHeaderLabels(['Start','Mode','Moves','Waves','Result'])
         self.table.setSelectionBehavior(Q.QAbstractItemView.SelectRows)
         self.table.setEditTriggers(Q.QAbstractItemView.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(4,Q.QHeaderView.Stretch)
@@ -203,27 +203,27 @@ class Main(Q.QMainWindow):
         self.table.setColumnWidth(3,70)
         self.table.itemSelectionChanged.connect(self.chart)
         lay.addWidget(self.table)
-        lay.addWidget(label('ДОЛЯ КЛЕТОК В БЛОКАХ 3–4   /   ПОСЛЕДНИЕ 80 ПРЕДПРОСМОТРОВ','section'))
+        lay.addWidget(label('SHARE OF CELLS IN 3–4 BLOCKS   /   LAST 80 PREVIEWS','section'))
         self.plot=Q.QLabel()
         self.plot.setFixedHeight(105)
         lay.addWidget(self.plot)
-        self.analysis=label('Выберите запись','info')
+        self.analysis=label('Select a record','info')
         lay.addWidget(self.analysis)
         lay.addLayout(row(*(button(name,lambda checked=False,k=k:self.files(k)) for k,name in
-                          [('jsonl','Импорт watch'),('json','Экспорт JSON'),('csv','Экспорт CSV'),('sqlite','Копия базы')])))
+                          [('jsonl','Import watch'),('json','Export JSON'),('csv','Export CSV'),('sqlite','Database copy')])))
         lay.addWidget(label(str(self.path),'muted'))
 
     def files(self,k):
         if k=='jsonl':
-            p,_=Q.QFileDialog.getOpenFileName(self,'Импорт записей','','watch (*.jsonl)')
+            p,_=Q.QFileDialog.getOpenFileName(self,'Import records','','watch (*.jsonl)')
         else:
-            p,_=Q.QFileDialog.getSaveFileName(self,'Сохранить','laguna-export.'+k,'*.'+k)
+            p,_=Q.QFileDialog.getSaveFileName(self,'Save','laguna-export.'+k,'*.'+k)
         if not p:
             return
         db=ObservationStore(self.path)
         try:
             if Path(p).resolve()==self.path.resolve():
-                raise ValueError('Выберите другой файл')
+                raise ValueError('Choose a different file')
             if k=='jsonl':
                 db.import_watch(p)
                 self.reload()
@@ -231,7 +231,7 @@ class Main(Q.QMainWindow):
                 db.backup(p)
             else:
                 db.export(p)
-            self.status.setText('Готово   ·   '+Path(p).name)
+            self.status.setText('Done   ·   '+Path(p).name)
         except Exception as e:
             self.status.setText(str(e))
         finally:
@@ -255,7 +255,7 @@ class Main(Q.QMainWindow):
         if rows:
             self.table.selectRow(0)
         else:
-            self.analysis.setText('Здесь появятся записи после первого запуска наблюдения или автопилота.')
+            self.analysis.setText('Records will appear here after the first observation or autopilot run.')
 
     def chart(self):
         i=self.table.currentRow()
@@ -275,13 +275,13 @@ class Main(Q.QMainWindow):
         self.plot.setPixmap(graph)
         phases=phase_summary(db_seq)
         chance=phases['after_long' if levels and levels[-1]>=.5 else 'after_short']
-        label_risk=f'{chance:.0%}' if chance is not None and len(levels)>=10 else 'мало данных'
+        label_risk=f'{chance:.0%}' if chance is not None and len(levels)>=10 else 'not enough data'
         info=fc['tests']
         ci=info.get('ci')
-        band=f"{ci[0]:.0%} – {ci[1]:.0%}" if ci else 'недостаточно проверок'
-        self.analysis.setText(f"Предпросмотров  {len(fc['levels'])}     •     Период-кандидат  {fc['period'] or '—'}     •     95% ДИ  {band}\n"+
-                              f"Частота длинных волн после похожей волны    {label_risk}     •     Смены фазы    {len(phases['change_points'])}\n"+
-                              ('Прогноз допущен к поиску' if fc['trusted'] else 'Период не подтверждён. Серии с пропусками исключены из независимой проверки.'))
+        band=f"{ci[0]:.0%} – {ci[1]:.0%}" if ci else 'not enough checks'
+        self.analysis.setText(f"Previews  {len(fc['levels'])}     •     Candidate period  {fc['period'] or '—'}     •     95% CI  {band}\n"+
+                              f"Long-wave rate after a similar wave    {label_risk}     •     Phase changes    {len(phases['change_points'])}\n"+
+                              ('Forecast allowed for search' if fc['trusted'] else 'Period not confirmed. Series with gaps are excluded from independent validation.'))
 
     def load(self,path,caption):
         try:
@@ -292,15 +292,15 @@ class Main(Q.QMainWindow):
             self.status.setText(str(e))
 
     def open_file(self):
-        name,_=Q.QFileDialog.getOpenFileName(self,'Открыть снимок','','Изображения (*.png *.jpg *.jpeg *.bmp)')
+        name,_=Q.QFileDialog.getOpenFileName(self,'Open screenshot','','Images (*.png *.jpg *.jpeg *.bmp)')
         if name:
-            self.load(name,'ФАЙЛ   /   '+Path(name).name)
-            self.status.setText('Файл для анализа   ·   Управление выключено')
+            self.load(name,'FILE   /   '+Path(name).name)
+            self.status.setText('File for analysis   ·   Control disabled')
 
     def correct(self):
         f=self.frame
         raw=dict(rect=f.rect,blocks=[[b.y,b.x,b.w,b.color] for b in f.blocks],preview=f.preview)
-        result,ok=Q.QInputDialog.getMultiLineText(self,'Правка кадра','Рамка x, y, ширина, высота в пикселях. Блоки [ряд, столбец, длина, цвет] с нуля.',json.dumps(raw))
+        result,ok=Q.QInputDialog.getMultiLineText(self,'Edit frame','Frame x, y, width, height in pixels. Blocks [row, column, length, color], zero-based.',json.dumps(raw))
         if not ok:
             return
         try:
@@ -312,16 +312,16 @@ class Main(Q.QMainWindow):
                 preview=tuple(tuple(x) for x in data['preview'])
                 board(Block(9,*v) for v in preview)
                 if any(b.color not in COLORS and not (b.color=='shell' and b.w==1) for b in bs) or not bs or not preview:
-                    raise ValueError('Проверьте цвета и геометрию')
+                    raise ValueError('Check colors and geometry')
                 parsed=replace(parsed,blocks=bs,preview=preview,warnings=())
-            self.showfield(self.im,parsed,Planner().choose(parsed) if parsed.valid else [],0,None,'РУЧНАЯ ПРОВЕРКА')
-            self.status.setText('Правка действует только для анализа этого кадра')
+            self.showfield(self.im,parsed,Planner().choose(parsed) if parsed.valid else [],0,None,'MANUAL CHECK')
+            self.status.setText('Edit applies only to analysis of this frame')
         except Exception as e:
             self.status.setText(str(e))
 
     def showfield(self,im,f,choices,n,w,s):
         self.im,self.frame=im,f
-        self.caption.setText(s if self.worker is None else f'СЕАНС  {s[:8]}     /     ХОДЫ  {n}     ВОЛНЫ  {w if w is not None else "—"}')
+        self.caption.setText(s if self.worker is None else f'SESSION  {s[:8]}     /     MOVES  {n}     WAVES  {w if w is not None else "—"}')
         best=next((c.move for c in choices if not c.dead),None)
         pic=annotate(im,f,best)
         if f.rect:
@@ -332,11 +332,11 @@ class Main(Q.QMainWindow):
         self.scale()
         vals=features(f.blocks)
         score=lambda x: '—' if x is None else str(x)
-        self.details.setText(f'Раунд   {score(f.score)}      Общий   {score(f.total)}      Блоков   {len(f.blocks)}\n'+
-                         f'Запас высоты   {vals["headroom"]} ряд.      Сдвигов   {vals["mobility"]}\n'+
-                         f'Подвижные блоки    ×1   {vals["singles"]}      ×2   {vals["doubles"]}\n'+
-                         'Предметы    '+'   /   '.join(map(score,f.items))+('   •   Ракушки до 58 000' if self.shells.isChecked() else '   •   Заблокированы'))
-        self.plan.setText('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'Подходящего хода нет')
+        self.details.setText(f'Round   {score(f.score)}      Total   {score(f.total)}      Blocks   {len(f.blocks)}\n'+
+                         f'Headroom   {vals["headroom"]} rows      Moves   {vals["mobility"]}\n'+
+                         f'Movable blocks    ×1   {vals["singles"]}      ×2   {vals["doubles"]}\n'+
+                         'Items    '+'   /   '.join(map(score,f.items))+('   •   Shells up to 58,000' if self.shells.isChecked() else '   •   Locked'))
+        self.plan.setText('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'No suitable move')
 
     def scale(self):
         if hasattr(self,'pix') and not self.pix.isNull():
@@ -346,7 +346,7 @@ class Main(Q.QMainWindow):
         self.scale()
     def risk_reset(self,index):
         self.risk.setChecked(False)
-        self.risk.setText('Понимаю риск блокировки аккаунта' if index else 'Понимаю риск блокировки аккаунта в Steam')
+        self.risk.setText('I understand the account ban risk' if index else 'I understand the Steam account ban risk')
 
     def enable(self,*args):
         active=self.worker is not None
