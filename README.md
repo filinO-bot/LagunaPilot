@@ -1,8 +1,8 @@
-# Laguna Pilot
+# Laguna Pilot 0.10.0
 
 [Руководство на русском](LagunaPilot-GitHub/README.md) · [English guide](LagunaPilot-GitHub/README.en.md) · [Releases](https://github.com/filinO-bot/LagunaPilot/releases) · [GPL v3.0](LICENSE)
 
-Laguna Pilot распознаёт поле мини-игры «Нашествие осьминожек» в Laguna Rosa для Windows. Можно открыть снимок, наблюдать за партией или включить автопилот. Интерфейс на русском языке.
+Laguna Pilot распознаёт поле мини-игры «Нашествие осьминожек» в Laguna Rosa для Windows и Linux (X11). Можно открыть снимок, наблюдать за партией или включить автопилот. Интерфейс доступен на русском и английском. В версии 0.10.0 планировщик проверяет пути из тупиков и учитывает историю партий. В Windows можно задать лимит новых партий за Окто-монетки для русской версии игры.
 
 > [!WARNING]
 > **Риск блокировки аккаунта.** [Правила Steam, раздел 4](https://store.steampowered.com/subscriber_agreement/#4) запрещают автоматизацию игрового процесса. Используйте автопилот только там, где он разрешён.
@@ -19,7 +19,7 @@ Laguna Pilot распознаёт поле мини-игры «Нашестви�
 
 ## English
 
-Laguna Pilot is an unofficial Windows assistant for the octopus puzzle in Laguna Rosa. It supports offline analysis, observation and optional mouse automation. The interface is in Russian.
+Laguna Pilot is an unofficial Windows and Linux (X11) assistant for the octopus puzzle in Laguna Rosa. It supports offline analysis, observation and optional mouse automation. Choose English or Russian in the app. Version 0.10.0 adds escape planning and history-based move ranking. On Windows with the Russian game client, automatic restarts have a separate Octo coin budget.
 
 > [!WARNING]
 > **Account ban risk.** [Steam prohibits gameplay automation](https://store.steampowered.com/subscriber_agreement/#4). Use Autopilot only where permitted.
