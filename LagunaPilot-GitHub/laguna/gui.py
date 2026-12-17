@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import os
-import ctypes as ct
 import sys
 import json
 import time
@@ -11,7 +10,7 @@ from PySide6 import QtWidgets as Q
 from PySide6.QtCore import Qt,QThread,Signal,QTimer
 from PySide6.QtGui import QPixmap,QImage,QPainter,QColor,QIcon
 from .runner import Controller,describe
-from .windows import CaptureProvider,MouseAdapter,StopRun,dpi
+from .backend import CaptureProvider,MouseAdapter,StopRun,dpi,f8_down
 from .vision import parse,read,annotate,COLORS
 from .store import ObservationStore
 from .solver import Planner,features
@@ -19,7 +18,7 @@ from .diagnostics import phase_summary
 from .model import Block,board
 
 from .demo import example
-HOME=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'LagunaRosaAssistant'
+HOME=(Path(os.environ.get('LOCALAPPDATA',Path.home())) if sys.platform=='win32' else Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local'/'share')))/'LagunaRosaAssistant'
 STYLE="""
 QWidget {background:#0b1927; color:#e3eff7; font:10pt 'Segoe UI'}
 QLabel {background:transparent}
@@ -371,7 +370,7 @@ class Main(Q.QMainWindow):
         w.start()
 
     def poll_stop(self):
-        if ct.windll.user32.GetAsyncKeyState(0x77)&0x8000:
+        if f8_down():
             self.halt()
 
     def done(self):
@@ -405,7 +404,7 @@ def main():
     app=Q.QApplication(sys.argv[:1])
     if test:
         from PySide6.QtGui import QFontDatabase
-        for name in ('segoeui','segoeuib'):
+        for name in ('segoeui','segoeuib') if sys.platform=='win32' else ():
             QFontDatabase.addApplicationFont(f'C:/Windows/Fonts/{name}.ttf')
     if test:
         from tempfile import TemporaryDirectory

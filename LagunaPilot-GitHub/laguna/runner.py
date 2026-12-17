@@ -2,7 +2,7 @@
 """Single-flight controller. Every gesture requires fresh observations and an acknowledgement."""
 import time
 from .vision import parse,Frame
-from .windows import StopRun
+from .errors import StopRun
 from .reward import reward_button,reward_expected
 from .solver import Planner,TransitionModel
 from .model import settle,mask

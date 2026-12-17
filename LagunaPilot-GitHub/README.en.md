@@ -20,6 +20,17 @@ Install Python 3.12 x64 with the `py` launcher on Windows x64. Extract the proje
 
 Setup creates a local `.venv`, downloads pinned dependencies from PyPI and runs the tests. Use `run.bat` for subsequent launches. The app opens on a generated demo board with mouse control disabled.
 
+## Linux (X11)
+
+Experimental. Requires an X11 session (or XWayland with `DISPLAY` set; native Wayland cannot capture or inject input). Python 3.12.
+
+```bash
+./setup.sh
+./run.sh
+```
+
+Uses `python-xlib` (XTest) instead of Win32. The window must have WM class or process name containing `lagunarosa` (e.g. under Wine/Proton), or be a browser tab titled Laguna Rosa. **Hold F8 (or Esc) to stop.** The journal is stored in `~/.local/share/LagunaRosaAssistant/`.
+
 ## Modes
 
 | Russian control | Function |

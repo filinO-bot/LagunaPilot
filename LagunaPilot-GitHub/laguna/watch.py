@@ -3,7 +3,7 @@
 from pathlib import Path
 from threading import Event
 from .store import ObservationStore
-from .windows import CaptureProvider,dpi,StopRun
+from .backend import CaptureProvider,dpi,StopRun
 from .runner import Controller,describe
 
 def watch(folder,interval=.8,order='clear_then_rise'):

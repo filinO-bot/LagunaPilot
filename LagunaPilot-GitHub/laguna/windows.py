@@ -8,15 +8,16 @@ import cv2
 import numpy as np
 from PIL import ImageGrab
 from .model import moves
-
-class StopRun(RuntimeError):
-    pass
+from .errors import StopRun
 
 def dpi():
     try:
         ct.windll.user32.SetProcessDpiAwarenessContext(ct.c_void_p(-4))
     except AttributeError:
         pass
+
+def f8_down():
+    return bool(ct.windll.user32.GetAsyncKeyState(0x77)&0x8000)
 
 class CaptureProvider:
     def __init__(self, cancel, browser=False):
