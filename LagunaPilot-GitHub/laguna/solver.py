@@ -80,7 +80,15 @@ def _features(bs,future):
         bits=((1<<b.w)-1)<<b.x
         bridges+=b.y<H-1 and rows[b.y+1]&bits!=bits
         locked+=b.w>=3 and b not in mobile
-    return dict(height=height,headroom=H-height,holes=holes,mobility=len(mm),
+    # Wide pieces stranded over rows with no gap large enough to fall.
+    trapped=sum(b.w>=3 and b.y<H-1 and not any(w>=b.w for _,w in gaps(rows[b.y+1]))
+                for b in bs)
+    narrow=sum(row.bit_count()==7 for row in rows)
+    # Two isolated half-rows can clear in two moves: align opposite edges.
+    pairs=[(a,b) for a in bs if a.w==4 and rows[a.y].bit_count()==4
+           for b in bs if b.y==a.y+1 and b.w==4 and rows[b.y].bit_count()==4]
+    paired=sum(1 for a,b in pairs if a.x in (0,4) or b.x in (0,4))
+    return dict(pairs=len(pairs),paired=paired,trapped=trapped,shortage=max(0,narrow-singles),height=height,headroom=H-height,holes=holes,mobility=len(mm),
                 singles=singles,doubles=doubles,stock=stock,fit=fit,travel=distance,
                 bridges=bridges,locked=locked,fill=sum(r.bit_count() for r in rows)/80)
 
@@ -92,7 +100,7 @@ def evaluate(bs,pressure=0.,weights=Weights(),future=()):
     safety=max(0.,1.-max(0,f['height']-4)/4.)*(1-f['fill'])
     return (-weights.height*f['height']-weights.holes*f['holes']+weights.mobility*min(f['mobility'],40)
         +(.35+pressure)*weights.stock*f['stock']*safety+weights.fit*f['fit']*safety-.08*f['travel']
-        -weights.risk*max(0,f['height']-7)**2-5*f['fill']**2-.5*f['locked']-.25*f['bridges'])
+        -weights.risk*max(0,f['height']-7)**2-5*f['fill']**2-13*f['pairs']+11*f['paired']-1.65*f['trapped']-1.35*f['shortage']**1.5-.5*f['locked']-.25*f['bridges'])
 
 @dataclass(frozen=True)
 class Candidate:
@@ -146,8 +154,39 @@ def rank(bs,waves,pressure=0.,depth=1,width=16,order='clear_then_rise',weights=W
             best[root]=max(score,best.get(root,-1e9))
         # Penalize exhausted roots only if expanded, never infer a forced loss.
         from dataclasses import replace
-        candidates=[replace(c,value=best.get(j,c.value-500 if j in expanded and not c.dead else c.value)) for j,c in enumerate(candidates)]
+        # Compare scores over the same horizon. A pruned route cannot beat
+        # a searched route just because it skipped the cost of future rows.
+        floor=min(best.values())-1
+        candidates=[replace(c,value=best.get(j,floor-100 if j in expanded else floor))
+                    if not c.dead else c for j,c in enumerate(candidates)]
     return sorted(candidates,key=lambda c:-c.value)
+
+@lru_cache(4096)
+def followup(bs):
+    """Estimate the next slide using only pieces already on the projected board."""
+    top=min((b.y for b in bs),default=H)
+    best=0.
+    exits=set()
+    for m in moves(bs):
+        r=apply(bs,m,None,legal=True)
+        drop=min((b.y for b in r.board),default=H)-top
+        if r.cleared or drop:
+            exits.add(geometry(r.board))
+            best=max(best,4.*min(4,r.cleared)+4.*min(4,drop))
+    return best,min(3,len(exits))
+
+def prepare_escape(c):
+    if c.dead or c.features['height']<6:
+        return c
+    best,exits=followup(c.after)
+    height=c.features['height']
+    # A potential future clear should never outweigh an actual drop of equal size.
+    extra=min(0.85,(height-5)*.22)*(best+1.25*exits)
+    if height==9 and exits==1:
+        extra-=5
+    if height>=8 and not exits:
+        extra-=7*(height-7)
+    return replace(c,value=c.value+extra,features=dict(c.features,exits=exits,setup=extra))
 
 class Planner:
     def choose(self,frame,forecast=None):
@@ -158,6 +197,9 @@ class Planner:
         critical=any(b.y<4 for b in frame.blocks)
         scenarios=[future[:3 if critical else 2]] if future else [[w] for w in fc.get('scenarios',[])[:3]]
         scenarios=scenarios or [[]]
+        learned=fc.get('likely',[])
+        if learned and not future:
+            scenarios=[[],learned[:3]]
         results=[]
         for path in scenarios:
             ordered=rank(frame.blocks,[preview]+path,pressure,len(path)+1,36 if critical else 24,
@@ -170,7 +212,11 @@ class Planner:
             alt=apply(frame.blocks,m,preview,'rise_then_clear',legal=True)
             danger=c.dead or alt.dead or any(b.y==0 for b in frame.blocks)
             out.append(replace(c,value=.7*sum(scores)/len(scores)+.3*min(scores),dead=danger))
-        return sorted(out,key=lambda c:(c.dead,-c.value))
+        if learned and not future:
+            peak=max((c.value for c in results[1].values() if not c.dead),default=0.)
+            out=[replace(c,value=results[0][c.move].value+.55*max(-24.,results[1][c.move].value-peak))
+                 for c in out]
+        return sorted(map(prepare_escape,out),key=lambda c:(c.dead,-c.value))
 
 def compatible(expected,actual):
     return geometry(expected)==geometry(actual) and all(a.color=='?' or a.color==b.color for a,b in zip(expected,actual))

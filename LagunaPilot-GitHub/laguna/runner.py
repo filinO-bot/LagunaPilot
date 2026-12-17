@@ -10,6 +10,9 @@ from .reward import reward_button,reward_expected
 from .solver import Planner,TransitionModel
 from .model import settle,mask
 from .feedback import Feedback
+from .restart import Defeat,retry_button,play_button
+from .experience import Experience,shape
+from dataclasses import replace
 from .rescue import plan_rescue, SHELL_LIMIT
 
 DEBUG=os.environ.get('LAGUNA_DEBUG')
@@ -65,12 +68,17 @@ def _debug_mismatch(ctl,anchor,move):
 debug_reward=safely(_debug_reward)
 debug_mismatch=safely(_debug_mismatch)
 
-def guard(f):
+def opening(f):
+    # The initial deal can leave unsupported pieces until the very first slide.
+    return (f.score==0 and f.total is not None and len(f.blocks)>=5
+            and {b.y for b in f.blocks}=={8,9} and 255 not in mask(f.blocks))
+
+def guard(f,allow_opening=False):
     if not f.valid:
         raise StopRun(' · '.join(f.warnings[:2]))
     if any(b.y==0 for b in f.blocks):
         raise StopRun("Top border is occupied")
-    if 255 in mask(f.blocks) or settle(f.blocks)!=f.blocks:
+    if 255 in mask(f.blocks) or (settle(f.blocks)!=f.blocks and not (allow_opening and opening(f))):
         raise StopRun("Board is still moving or mechanics do not match")
     if any(b.w>4 for b in f.blocks) or not f.preview:
         raise StopRun("Check the layout")
@@ -144,12 +152,14 @@ def describe(move):
     return f'{color} × {b.w}   {arrow}   {abs(move.x-b.x)} cells   ·   row {b.y+1}, column {b.x+1}'
 
 class Controller:
-    def __init__(self,source,adapter,store,notify,*,keep=False,version='unknown',decoder=parse,wait_limit=6.,poll=.36,rewards=True,shells=False,lenient=False):
+    def __init__(self,source,adapter,store,notify,*,keep=False,version='unknown',decoder=parse,wait_limit=6.,poll=.36,rewards=True,shells=False,lenient=False,restarts=0):
         self.source=source
         self.lenient=lenient
         self.adapter=adapter
         self.rewards=rewards
-        self.shells=shells and adapter is not None
+        self.played=self.used=0
+        self.restarts=restarts if adapter is not None else 0
+        self.shells=shells and adapter is not None and not self.restarts
         self.receipts=0
         self.store=store
         self.notify=notify
@@ -177,6 +187,8 @@ class Controller:
     def _stable(self,anchor=None,move=None,rescue=None):
         """Reacquire an occluded board without issuing another gesture."""
         post=move is not None
+        starting=self.played>0 and anchor is None
+        screen=None
         waiting=post or rescue is not None
         outcomes=dict(self.model.outcomes(anchor,move)) if post else {}
         expect=bool(post and self.rewards and self.adapter is not None and
@@ -188,7 +200,7 @@ class Controller:
         retry_at=next_dump=0
         parked=False
         start=last_poll=time.monotonic()
-        deadline=start+(self.cascade_limit if waiting else self.limit)
+        deadline=start+(self.cascade_limit if waiting or starting else self.limit)
         hard_stop=start+max(120.,self.cascade_limit)
         last=None
         count=0
@@ -209,6 +221,22 @@ class Controller:
             self.last_im=im
             f=self.decoder(im)
             self.last_frame=f
+            if self.restarts and not starting:
+                target=retry_button(im)
+                if anchor is None and target is None:
+                    target=play_button(im)
+                if target and target==screen:
+                    raise Defeat(target)
+                screen=target
+                if target:
+                    self.source.wait(.3)
+                    continue
+            if starting and (not f.valid or not opening(f)):
+                last=None
+                count=0
+                cause='new round not confirmed, no second click'
+                self.source.wait(.25)
+                continue
             if (now-start>3 and f.rect and not f.valid and not parked and
                     callable(getattr(type(self.adapter),'park',None)) and
                     any(w.startswith('Unclear cell') for w in f.warnings)):
@@ -229,7 +257,7 @@ class Controller:
             if DEBUG and self.rewards and self.adapter is not None and not f.rect and now-start>2 and now>=next_dump:
                 next_dump=now+2
                 debug_reward(im,f,anchor)
-            if self.rewards and self.adapter is not None and not f.rect and attempted<2 and now>=retry_at:
+            if not starting and self.rewards and self.adapter is not None and not f.rect and attempted<2 and now>=retry_at:
                 ref=anchor
                 if ref is None:
                     w,h=f.size
@@ -286,8 +314,13 @@ class Controller:
                     deadline=min(hard_stop,now+self.cascade_limit)
                 if count>=3:
                     if any(b.y==0 for b in f.blocks):
+                        if self.restarts:
+                            cause='waiting for game over'
+                            self.source.wait(.25)
+                            continue
                         raise StopRun('Top border is occupied')
-                    if 255 in mask(f.blocks) or settle(f.blocks)!=f.blocks:
+                    initial=anchor is None and opening(f) and count>=6 and now-since>=1.5
+                    if 255 in mask(f.blocks) or (settle(f.blocks)!=f.blocks and not initial):
                         cause='rows still falling or full'
                     elif rescue is not None:
                         if rescue.confirmed(anchor,f) and now-since>=3.0:
@@ -295,7 +328,7 @@ class Controller:
                             return im,f
                         cause='shell effect not confirmed'
                     elif not post:
-                        guard(f)
+                        guard(f,initial)
                         return im,f
                     else:
                         matches=self.model.verify(anchor,move,f)
@@ -352,13 +385,34 @@ class Controller:
         auto=self.adapter is not None
         if limit is not None and (type(limit) is not int or limit<1):
             raise ValueError('Invalid limit')
+        self.used=0
+        self.played=0
+        while True:
+            try:
+                result=self._round(None if limit is None else limit-self.used)
+                if self.played:
+                    result+=f' · New rounds {self.played} · Total moves {self.used}'
+                return result
+            except Defeat as end:
+                if self.played>=self.restarts or (limit is not None and self.used>=limit):
+                    raise StopRun('Game over · limit reached') from end
+                self.adapter.restart(end.screen)
+                self.played+=1
+                self.source.wait(1.)
+
+    def _round(self,limit):
+        db=self.store
+        auto=self.adapter is not None
         s=db.start("Autopilot" if auto else "Observation",self.version)
         n=wave=recoveries=0
         continuous=True
         rescued=False
         try:
+            experience=Experience(db.db,self.version) if auto else None
             feedback=Feedback(db.db,self.version) if auto else None
             im,f=self.stable()
+            if self.played:
+                db.event(s,f,'Новая партия',0,0,result={'restart':self.played})
             idx=db.event(s,f,"Исходное поле",0 if auto else None,0 if auto else None,save=auto)
             if self.wait_info.get('reward_ok'):
                 db.event(s,f,'Награда · ОК',0,None,result=self.wait_info)
@@ -369,10 +423,16 @@ class Controller:
                 if f.score is not None and f.score>=SHELL_LIMIT:
                     self.shells=False
                 fc=db.report(s) if continuous else {}
+                if auto:
+                    fc=dict(fc,likely=experience.forecast(f.preview))
                 options=self.planner.choose(f,fc)
+
                 choices=[c for c in options if not c.dead]
                 if auto:
                     choices=feedback.rank(f,choices)
+                    if experience.traps:
+                        choices=sorted((replace(c,value=c.value-min(18,experience.traps[shape(c.after)]))
+                                    for c in choices),key=lambda c:-c.value)
                 self.notify(im,f,choices,n,wave if auto else None,s)
                 if not auto:
                     while True:
@@ -422,6 +482,8 @@ class Controller:
                         last_seen=time.monotonic()
                         continue
                     raise StopRun('No safe move. Check the score, the stock and whether splitting is possible')
+                if not choices and self.played<self.restarts and options:
+                    choices=[options[0]]
                 if not choices:
                     raise StopRun('No safe shift found within the search range')
                 move=choices[0].move
@@ -430,16 +492,20 @@ class Controller:
                 check=self.decoder(self.source.grab())
                 if not check.valid:
                     _,check=self.stable(anchor=f)
-                guard(check)
+                guard(check,n==0 and check.score==f.score and check.total==f.total)
                 if check.key!=f.key or check.size!=f.size:
                     raise StopRun("Board changed before the move")
                 if time.monotonic()-last_seen>20:
                     raise StopRun("Long pause before the move")
                 self.adapter.drag(check,move)
                 n+=1
+                self.used+=1
                 self.source.wait(.55)
                 try:
                     im,after=self.stable(anchor=f,move=move)
+                except Defeat:
+                    db.event(s,f,'Поражение',n,None,move,predictions)
+                    raise
                 except StopRun:
                     if self.last_frame is not None:
                         self.wait_info.update(counters=[f.score,f.total,self.last_frame.score,self.last_frame.total])

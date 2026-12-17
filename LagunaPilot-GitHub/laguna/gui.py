@@ -68,13 +68,14 @@ def row(*items):
 class Worker(QThread):
     viewed=Signal(object,object,object,int,object,str)
     status=Signal(str)
-    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells,lenient=False):
+    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells,lenient=False,restarts=0):
         super().__init__()
+        self.restarts=restarts
         self.args=(path,auto,browser,keep,limit,version,rewards,shells,lenient)
         self.cancel=threading.Event()
         self.reason=''
     def run(self):
-        db=None
+        db=source=None
         try:
             path,auto,browser,keep,limit,version,rewards,shells,lenient=self.args
             db=ObservationStore(path)
@@ -83,7 +84,7 @@ class Worker(QThread):
                 self.status.emit(f'Open the game board within {n} s   ·   F8 to cancel')
                 source.wait(1,False)
             self.status.emit('Autopilot running   ·   F8 to stop' if auto else 'Observing')
-            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells,lenient=lenient)
+            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells,lenient=lenient,restarts=self.restarts)
             self.reason=bot.run(limit)
         except StopRun as e:
             self.reason=str(e)
@@ -104,7 +105,7 @@ class Main(Q.QMainWindow):
         set_lang(lang)
         self.path=folder/'laguna.sqlite'
         self.worker=None
-        self.setWindowTitle(T('Laguna Pilot • Octopus Invasion'))
+        self.setWindowTitle(T('Laguna Pilot • Octopus Invasion')+' 0.10.0')
         # The controls column needs ~850 px; never smaller than that, never taller than the screen.
         room=Q.QApplication.primaryScreen().availableGeometry().height()-60
         self.resize(1000,max(850,min(950,room)))
@@ -116,7 +117,7 @@ class Main(Q.QMainWindow):
         body.setContentsMargins(22,14,22,16)
         title=label('Laguna Pilot','title')
         title.setWordWrap(False)
-        sub=label('OCTOPUS INVASION     /     0.8','section')
+        sub=label('OCTOPUS INVASION     /     0.10.0','section')
         sub.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
         self.langbtns={}
         for code,name in (('en','English'),('ru','Русский')):
@@ -177,7 +178,7 @@ class Main(Q.QMainWindow):
         self.limit.setMinimumWidth(82)
         right.addLayout(row(label('Move limit'),self.limit,self.unlimited))
         right.addWidget(self.version)
-        self.keep=Q.QCheckBox(T('Save board locally • 7 days, up to 120 MB'))
+        self.keep=Q.QCheckBox(T('Save board locally • 7 days, up to 1 GiB'))
         right.addWidget(self.keep)
         self.rewards=Q.QCheckBox(T('Press “OK” after a shell reward'))
         self.rewards.setChecked(True)
@@ -185,11 +186,19 @@ class Main(Q.QMainWindow):
         self.shells=Q.QCheckBox(T('Spend shells when stuck, up to 58,000 points'))
         self.shells.setToolTip(T('Only when there is no safe move. Golden shell first, then turquoise if golden does not fit. At most one until the next move. The music box is not used.'))
         right.addWidget(self.shells)
+        self.restart=Q.QCheckBox(T('Restart after defeat'))
+        self.budget=Q.QSpinBox()
+        self.budget.setRange(1,99)
+        self.budget.setSuffix(T(' coins'))
+        self.restart.setToolTip(T('Windows, Russian game only. No boosters. Each new round uses one Octo coin. Set the maximum on the right.'))
+        self.restart.toggled.connect(self.enable)
+        if sys.platform=='win32':
+            right.addLayout(row(self.restart,self.budget))
         self.lenient=Q.QCheckBox(T('Continue after unexpected cascades'))
         self.lenient.setToolTip(T('Accept a board the model did not predict when both score counters rose by the same amount'))
         self.lenient.setChecked(True)
         right.addWidget(self.lenient)
-        right.addWidget(label('Open a round already in progress. The window minimizes while running. You have 6 seconds to switch to the game.','muted'))
+        right.addWidget(label('Switch to the game within 6 seconds and keep it in focus. Hold F8 to stop.','muted'))
         self.risk=Q.QCheckBox(T('I understand the Steam account ban risk'))
         self.target.currentIndexChanged.connect(self.risk_reset)
         self.risk.toggled.connect(self.enable)
@@ -371,12 +380,20 @@ class Main(Q.QMainWindow):
         self.scale()
     def risk_reset(self,index):
         self.risk.setChecked(False)
+        self.restart.setChecked(False)
+        self.enable()
         self.risk.setText(T('I understand the account ban risk' if index else 'I understand the Steam account ban risk'))
 
     def enable(self,*args):
         active=self.worker is not None
         for obj in (*self.langbtns.values(),self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.lenient,self.keep,self.version,self.openbtn,self.editbtn):
             obj.setEnabled(not active)
+        native=self.target.currentIndex()==0 and sys.platform=='win32'
+        self.restart.setEnabled(not active and native)
+        self.budget.setEnabled(not active and native and self.restart.isChecked())
+        if self.restart.isChecked():
+            self.shells.setChecked(False)
+        self.shells.setEnabled(not active and not self.restart.isChecked())
         self.limit.setEnabled(not active and not self.unlimited.isChecked())
         self.stop.setEnabled(active)
         self.go.setEnabled(not active and self.risk.isChecked())
@@ -384,7 +401,8 @@ class Main(Q.QMainWindow):
     def start(self,auto):
         if self.worker or (auto and not self.risk.isChecked()):
             return
-        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked(),self.lenient.isChecked())
+        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked(),self.lenient.isChecked(),
+                 self.budget.value() if auto and self.restart.isChecked() else 0)
         self.worker=w
         self.enable()
         w.viewed.connect(self.showfield)
@@ -420,6 +438,7 @@ class Main(Q.QMainWindow):
         self.worker.deleteLater()
         self.worker=None
         self.risk.setChecked(False)
+        self.restart.setChecked(False)
         self.unlimited.setChecked(False)
         self.shells.setChecked(False)
         self.enable()
@@ -457,8 +476,8 @@ def main():
     if test:
         app.processEvents()
         view.scale()
-        from .reward import references
-        assert len(references())==6
+        from .reward import references,references_en
+        assert len(references())==len(references_en())==6
         assert view.frame.valid and len(view.frame.blocks)==4
         assert not view.go.isEnabled() and not view.shells.isChecked()
         if len(sys.argv)>2:

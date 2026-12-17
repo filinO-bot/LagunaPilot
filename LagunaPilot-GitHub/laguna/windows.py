@@ -159,6 +159,50 @@ class MouseAdapter:
             send_mouse(u,4)
         return True
 
+    def restart(self,screen):
+        from .restart import retry_button,play_button,Play
+        s=self.source
+        if s.browser:
+            raise StopRun('Restart requires the game window')
+        u=s.u
+        hwnd,pid,bounds=s.window()
+        l,t,r,b=bounds
+        def click(target,detect):
+            x,y=target.center
+            def check():
+                if (target.size!=(r-l,b-t) or s.window()!=(hwnd,pid,bounds)
+                        or u.GetAncestor(u.WindowFromPoint(wt.POINT(l+x,t+y)),2)!=hwnd
+                        or any(u.GetAsyncKeyState(key)&0x8000 for key in (1,2,4,16,17,18))):
+                    raise StopRun('Restart window changed or covered')
+            check()
+            vx,vy,vw,vh=[u.GetSystemMetrics(i) for i in (76,77,78,79)]
+            send_mouse(u,0xC001,int((l+x-vx+.5)*65536/vw),int((t+y-vy+.5)*65536/vh))
+            s.wait(.23)
+            if detect(s.grab())!=target:
+                raise StopRun('Restart button changed')
+            check()
+            cur=self.cursor()
+            if not cur or max(abs(cur[0]-x),abs(cur[1]-y))>2:
+                raise StopRun('Cursor moved during restart')
+            try:
+                send_mouse(u,2)
+                s.wait(.15)
+            finally:
+                send_mouse(u,4)
+            s.wait(.65)
+        if not isinstance(screen,Play):
+            click(screen,retry_button)
+            last=None
+            for _ in range(32):
+                screen=play_button(s.grab())
+                if screen and screen==last:
+                    break
+                last=screen
+                s.wait(.25)
+            else:
+                raise StopRun('Play or Octo coin balance not confirmed')
+        click(screen,play_button)
+
     def use_shell(self,frame,plan):
         from .vision import parse
         from .rescue import SHELL_LIMIT

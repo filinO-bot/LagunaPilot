@@ -106,7 +106,7 @@ class ObservationStore(Memory):
                 legacy=[dict(zip(['session','wave_index','preview','blocks','score','created'],row)) for row in
                         self.db.execute('select * from observations where session not in (select id from runs)')]
                 json.dump(dict(events=records,legacy=legacy),out,ensure_ascii=False,indent=2)
-    def crop(self,im,frame,ident,mb=120,days=7):
+    def crop(self,im,frame,ident,mb=1024,days=7):
         folder=self.path.parent/'frames'
         folder.mkdir(exist_ok=True)
         x,y,w,h=frame.rect
