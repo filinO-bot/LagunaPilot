@@ -1,8 +1,8 @@
-# Laguna Pilot
+# Laguna Pilot 0.10.0
 
 [Русский](README.md) · **English** · [GPL v3.0](LICENSE)
 
-An unofficial Windows x64 assistant for the “Нашествие осьминожек” puzzle in Laguna Rosa. It reads the visible board, suggests moves and can control the mouse when you enable Autopilot. The application interface is in English (the game itself is expected to run in Russian, which the reward-panel recognition relies on; an English game client is also recognized on Linux).
+An unofficial Windows x64 and Linux (X11) assistant for the “Нашествие осьминожек” puzzle in Laguna Rosa. It reads the visible board, suggests moves and can control the mouse when you enable Autopilot. Choose English or Russian in the app.
 
 > [!WARNING]
 > **Account ban risk.** [Sections 4.C and 4.D of the Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/#4) prohibit gameplay automation, including earning rewards without player input. You may lose access to a game or account. Use Autopilot only where automation is permitted. Check the game and platform rules. The source code license does not grant permission to automate gameplay.
@@ -19,6 +19,13 @@ Install Python 3.12 x64 with the `py` launcher on Windows x64. Extract the proje
 ```
 
 Setup creates a local `.venv`, downloads pinned dependencies from PyPI and runs the tests. Use `run.bat` for subsequent launches. The app opens on a generated demo board with mouse control disabled.
+
+## Changes in 0.10.0
+
+- On tall boards the planner checks escape routes. It uses recurring preview sequences and penalizes positions that previously led to dead ends. Unseen waves can still change the outcome.
+- Small gaps in the board outline are tolerated. English scores and reward panels are recognized. The optional cascade setting accepts more stable new deals when both scores rise equally. It is enabled by default.
+- **Restart after defeat** is off by default and requires the Russian game in foreground mode on Windows. Set a budget of 1–99 new rounds. Each start spends one Octo coin. Boosters are locked. While budget remains, the bot makes a final move when stuck, checks the retry panel and verifies the price. You can also start at the Play prompt. Unverified balance or restart stops the bot. The move limit spans all rounds.
+- Set `LAGUNA_DEBUG` to a folder for troubleshooting. Failure images can contain the full window and personal information. Review them before sharing. Unset the variable to disable this feature.
 
 ## Linux (X11)
 
@@ -42,11 +49,11 @@ The interface language (English or Russian) is chosen with the **English / Ру�
 | Start autopilot | Drag blocks and single shells, wait for cascades to finish and recalculate the next move. |
 
 1. Open a round already in progress. Keep the full 8 × 10 board, border and preview strip visible. Select `LagunaRosa.exe` or the experimental browser mode for a tab titled Laguna Rosa.
-2. Start with observation to check recognition. For Autopilot, choose 1–1000 moves or **No limit** for unlimited moves in the current round. Acknowledge the account risk.
-3. Automatic reward confirmation is enabled by default. Autopilot can press **Ок** on a recognized Russian **НАГРАДЫ** panel at startup or after a move. If the panel persists, it can retry once after verifying it again.
+2. Start with observation to check recognition. For Autopilot, choose 1–1000 moves or **No limit** for unlimited moves across all rounds in this run. Acknowledge the account risk.
+3. Automatic reward confirmation is enabled by default. Autopilot can press **Ок** on a recognized Russian or English reward panel at startup or after a move. If the panel persists, it can retry once after verifying it again.
 4. Start the mode and switch to the game within **6 seconds**. Keep the mouse free and the window stationary while Autopilot runs.
 
-**Hold F8 to stop** until the assistant returns. Losing focus also stops the session. Input already delivered to the game cannot be undone. The app does not start new rounds or purchase attempts.
+**Hold F8 to stop** until the assistant returns. Losing focus also stops the session. Input already delivered to the game cannot be undone. The app never buys attempts.
 
 ## Changes in 0.8
 
@@ -60,7 +67,7 @@ If the session stops, check focus and board visibility. Wait for animations to f
 
 ## Privacy
 
-Images are processed locally. The GUI journal is stored at `%LOCALAPPDATA%\LagunaRosaAssistant\laguna.sqlite`. Saving board crops is off by default. When enabled, retention limits of 7 days and 120 MB are applied when saving. The database and manual exports are outside these limits. Keep databases, screenshots and logs containing personal information out of public issues.
+Images are processed locally. The GUI journal is stored at `%LOCALAPPDATA%\LagunaRosaAssistant\laguna.sqlite`. Saving board crops is off by default. When enabled, retention limits of 7 days and 1 GiB are applied when saving. The database and manual exports are outside these limits. Keep databases, screenshots and logs containing personal information out of public issues.
 
 ## Build and license
 

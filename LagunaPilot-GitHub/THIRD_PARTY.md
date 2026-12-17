@@ -4,6 +4,7 @@ The source tree uses [GPL-3.0-only](LICENSE) for project code. Dependencies are 
 
 | Component | Role | Upstream information |
 | --- | --- | --- |
+| python-xlib | Linux X11 input and capture | [Project and license](https://pypi.org/project/python-xlib/) |
 | Python | Interpreter | [PSF license](https://docs.python.org/3/license.html) |
 | PySide6 Essentials and Shiboken6 | Qt interface and bindings | [Qt for Python licensing](https://doc.qt.io/qtforpython-6/licenses.html) · GPLv3 option |
 | NumPy | Array processing | [NumPy license](https://numpy.org/doc/stable/license.html) and bundled notices |
