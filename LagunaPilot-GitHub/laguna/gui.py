@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-only
 import os
-import ctypes as ct
 import sys
 import json
 import time
@@ -11,15 +10,17 @@ from PySide6 import QtWidgets as Q
 from PySide6.QtCore import Qt,QThread,Signal,QTimer
 from PySide6.QtGui import QPixmap,QImage,QPainter,QColor,QIcon
 from .runner import Controller,describe
-from .windows import CaptureProvider,MouseAdapter,StopRun,dpi
+from .backend import CaptureProvider,MouseAdapter,StopRun,dpi,f8_down
 from .vision import parse,read,annotate,COLORS
 from .store import ObservationStore
 from .solver import Planner,features
 from .diagnostics import phase_summary
 from .model import Block,board
+from .i18n import T,set_lang,get_lang
 
 from .demo import example
-HOME=Path(os.environ.get('LOCALAPPDATA',Path.home()))/'LagunaRosaAssistant'
+LANGFILE='language'
+HOME=(Path(os.environ.get('LOCALAPPDATA',Path.home())) if sys.platform=='win32' else Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local'/'share')))/'LagunaRosaAssistant'
 STYLE="""
 QWidget {background:#0b1927; color:#e3eff7; font:10pt 'Segoe UI'}
 QLabel {background:transparent}
@@ -32,6 +33,8 @@ QPushButton,QSpinBox,QComboBox,QLineEdit {padding:8px 12px; background:#203b52; 
 QPushButton:hover {background:#31536b}
 QPushButton#start {background:#64dfc6; color:#072527; font-weight:bold; border:0; padding:11px}
 QPushButton#start:hover {background:#86f4d9}
+QPushButton#lang {padding:5px 11px}
+QPushButton#lang:checked {background:#64dfc6; color:#072527; font-weight:bold; border:0}
 QPushButton#stop {background:#873e50; font-weight:bold; border:0}
 QPushButton:disabled,QPushButton#start:disabled,QPushButton#stop:disabled {background:#1c2d3c;color:#839aac}
 QTabWidget::pane {border:0}
@@ -44,13 +47,13 @@ QToolTip {color:white;background:#1c3548}
 """
 
 def label(text,style=''):
-    obj=Q.QLabel(text)
+    obj=Q.QLabel(T(text))
     obj.setObjectName(style)
     obj.setWordWrap(True)
     return obj
 
 def button(text,fn,style=''):
-    obj=Q.QPushButton(text)
+    obj=Q.QPushButton(T(text))
     obj.setObjectName(style)
     obj.clicked.connect(fn)
     return obj
@@ -65,22 +68,22 @@ def row(*items):
 class Worker(QThread):
     viewed=Signal(object,object,object,int,object,str)
     status=Signal(str)
-    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells):
+    def __init__(self,path,auto,browser,keep,limit,version,rewards,shells,lenient=False):
         super().__init__()
-        self.args=(path,auto,browser,keep,limit,version,rewards,shells)
+        self.args=(path,auto,browser,keep,limit,version,rewards,shells,lenient)
         self.cancel=threading.Event()
         self.reason=''
     def run(self):
         db=None
         try:
-            path,auto,browser,keep,limit,version,rewards,shells=self.args
+            path,auto,browser,keep,limit,version,rewards,shells,lenient=self.args
             db=ObservationStore(path)
             source=CaptureProvider(self.cancel,browser)
             for n in range(6,0,-1):
-                self.status.emit(f'Откройте поле игры за {n} с   ·   F8 для отмены')
+                self.status.emit(f'Open the game board within {n} s   ·   F8 to cancel')
                 source.wait(1,False)
-            self.status.emit('Автопилот работает   ·   F8 для остановки' if auto else 'Идёт наблюдение')
-            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells)
+            self.status.emit('Autopilot running   ·   F8 to stop' if auto else 'Observing')
+            bot=Controller(source,MouseAdapter(source) if auto else None,db,self.viewed.emit,keep=keep,version=version,rewards=rewards,shells=shells,lenient=lenient)
             self.reason=bot.run(limit)
         except StopRun as e:
             self.reason=str(e)
@@ -91,12 +94,20 @@ class Worker(QThread):
                 db.close()
 
 class Main(Q.QMainWindow):
-    def __init__(self,folder=HOME):
+    def __init__(self,folder=HOME,lang=None):
         super().__init__()
+        if lang is None:
+            try:
+                lang=(folder/LANGFILE).read_text().strip()
+            except OSError:
+                lang='en'
+        set_lang(lang)
         self.path=folder/'laguna.sqlite'
         self.worker=None
-        self.setWindowTitle('Laguna Pilot • Нашествие осьминожек')
-        self.resize(1000,814)
+        self.setWindowTitle(T('Laguna Pilot • Octopus Invasion'))
+        # The controls column needs ~850 px; never smaller than that, never taller than the screen.
+        room=Q.QApplication.primaryScreen().availableGeometry().height()-60
+        self.resize(1000,max(850,min(950,room)))
         self.setMinimumSize(840,665)
         self.setStyleSheet(STYLE)
         root=Q.QWidget()
@@ -105,13 +116,22 @@ class Main(Q.QMainWindow):
         body.setContentsMargins(22,14,22,16)
         title=label('Laguna Pilot','title')
         title.setWordWrap(False)
-        sub=label('НАШЕСТВИЕ ОСЬМИНОЖЕК     /     0.8','section')
+        sub=label('OCTOPUS INVASION     /     0.8','section')
         sub.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
-        body.addLayout(row(title,sub))
+        self.langbtns={}
+        for code,name in (('en','English'),('ru','Русский')):
+            b=Q.QPushButton(name)
+            b.setObjectName('lang')
+            b.setCheckable(True)
+            b.setChecked(get_lang()==code)
+            b.setToolTip(T('Interface language'))
+            b.clicked.connect(lambda checked=False,c=code:self.switch_lang(c))
+            self.langbtns[code]=b
+        body.addLayout(row(title,sub,*self.langbtns.values()))
         self.tabs=Q.QTabWidget()
         body.addWidget(self.tabs,1)
         live=Q.QWidget()
-        self.tabs.addTab(live,'Партия')
+        self.tabs.addTab(live,T('Round'))
         cols=Q.QHBoxLayout(live)
         cols.setSpacing(20)
         cols.setContentsMargins(0,12,0,8)
@@ -123,8 +143,8 @@ class Main(Q.QMainWindow):
         self.image.setAlignment(Qt.AlignCenter)
         self.image.setSizePolicy(Q.QSizePolicy.Ignored,Q.QSizePolicy.Ignored)
         left.addWidget(self.image,1)
-        self.openbtn=button('Открыть кадр',self.open_file)
-        self.editbtn=button('Правка разметки',self.correct)
+        self.openbtn=button('Open frame',self.open_file)
+        self.editbtn=button('Edit layout',self.correct)
         left.addLayout(row(self.openbtn,self.editbtn))
         controls=Q.QWidget()
         scroll=Q.QScrollArea()
@@ -135,49 +155,53 @@ class Main(Q.QMainWindow):
         right=Q.QVBoxLayout(controls)
         right.setContentsMargins(0,0,8,0)
         right.setSpacing(10)
-        right.addWidget(label('СОСТОЯНИЕ ПОЛЯ','section'))
+        right.addWidget(label('BOARD STATE','section'))
         self.details=label('','info')
         right.addWidget(self.details)
-        right.addWidget(label('ВАРИАНТЫ ХОДА   /   МОДЕЛЬ НЕ ПРОВЕРЕНА','section'))
+        right.addWidget(label('MOVE OPTIONS   /   MODEL UNVERIFIED','section'))
         self.plan=label('','info')
         right.addWidget(self.plan)
-        right.addWidget(label('УПРАВЛЕНИЕ','section'))
+        right.addWidget(label('CONTROLS','section'))
         self.target=Q.QComboBox()
-        self.target.addItems(['Окно LagunaRosa.exe','Вкладка Laguna Rosa в браузере'])
+        self.target.addItems([T('LagunaRosa.exe window'),T('Laguna Rosa tab in browser')])
         right.addWidget(self.target)
         self.limit=Q.QSpinBox()
         self.limit.setRange(1,1000)
         self.limit.setValue(1)
         self.version=Q.QLineEdit()
-        self.version.setPlaceholderText('Версия игры, если известна')
+        self.version.setPlaceholderText(T('Game version, if known'))
         self.version.setMaxLength(32)
-        self.unlimited=Q.QCheckBox('Без лимита')
-        self.unlimited.setToolTip('До F8, окончания партии или ошибки проверки поля')
+        self.unlimited=Q.QCheckBox(T('No limit'))
+        self.unlimited.setToolTip(T('Until F8, end of round or a board check error'))
         self.unlimited.toggled.connect(self.enable)
         self.limit.setMinimumWidth(82)
-        right.addLayout(row(label('Лимит ходов'),self.limit,self.unlimited))
+        right.addLayout(row(label('Move limit'),self.limit,self.unlimited))
         right.addWidget(self.version)
-        self.keep=Q.QCheckBox('Сохранять поле локально • 7 дней, до 120 МБ')
+        self.keep=Q.QCheckBox(T('Save board locally • 7 days, up to 120 MB'))
         right.addWidget(self.keep)
-        self.rewards=Q.QCheckBox('Нажимать «Ок» после награды за ракушку')
+        self.rewards=Q.QCheckBox(T('Press “OK” after a shell reward'))
         self.rewards.setChecked(True)
         right.addWidget(self.rewards)
-        self.shells=Q.QCheckBox('Тратить ракушки в тупике до 58 000 очков')
-        self.shells.setToolTip('Только при отсутствии безопасного сдвига. Сначала золотая, затем бирюзовая, если золотая не подходит. Не более одной до следующего хода. Шкатулка не используется.')
+        self.shells=Q.QCheckBox(T('Spend shells when stuck, up to 58,000 points'))
+        self.shells.setToolTip(T('Only when there is no safe move. Golden shell first, then turquoise if golden does not fit. At most one until the next move. The music box is not used.'))
         right.addWidget(self.shells)
-        right.addWidget(label('Откройте начатую партию. После запуска окно свернётся на время работы. У вас будет 6 секунд для переключения в игру.','muted'))
-        self.risk=Q.QCheckBox('Понимаю риск блокировки аккаунта в Steam')
+        self.lenient=Q.QCheckBox(T('Continue after unexpected cascades'))
+        self.lenient.setToolTip(T('Accept a board the model did not predict when both score counters rose by the same amount'))
+        self.lenient.setChecked(True)
+        right.addWidget(self.lenient)
+        right.addWidget(label('Open a round already in progress. The window minimizes while running. You have 6 seconds to switch to the game.','muted'))
+        self.risk=Q.QCheckBox(T('I understand the Steam account ban risk'))
         self.target.currentIndexChanged.connect(self.risk_reset)
         self.risk.toggled.connect(self.enable)
         right.addWidget(self.risk)
-        self.watch=button('Наблюдать',lambda:self.start(False))
-        self.go=button('Запустить автопилот',lambda:self.start(True),'start')
+        self.watch=button('Observe',lambda:self.start(False))
+        self.go=button('Start autopilot',lambda:self.start(True),'start')
         right.addLayout(row(self.watch,self.go))
         right.addStretch()
         self.journal()
         self.tabs.currentChanged.connect(self.reload)
-        self.status=label('Демонстрация   ·   Управление выключено','status')
-        self.stop=button('Стоп   F8',self.halt,'stop')
+        self.status=label('Demo   ·   Control disabled','status')
+        self.stop=button('Stop   F8',self.halt,'stop')
         bottom=row(self.status,self.stop)
         bottom.setStretch(0,1)
         body.addLayout(bottom)
@@ -187,14 +211,14 @@ class Main(Q.QMainWindow):
         self.enable()
         im=example()
         f=parse(im)
-        self.showfield(im,f,Planner().choose(f) if f.valid else [],0,None,'ПРИМЕР')
+        self.showfield(im,f,Planner().choose(f) if f.valid else [],0,None,'SAMPLE')
 
     def journal(self):
         page=Q.QWidget()
-        self.tabs.addTab(page,'Журнал и волны')
+        self.tabs.addTab(page,T('Log and waves'))
         lay=Q.QVBoxLayout(page)
         self.table=Q.QTableWidget(0,5)
-        self.table.setHorizontalHeaderLabels(['Начало','Режим','Ходы','Волны','Завершение'])
+        self.table.setHorizontalHeaderLabels([T(x) for x in ('Start','Mode','Moves','Waves','Result')])
         self.table.setSelectionBehavior(Q.QAbstractItemView.SelectRows)
         self.table.setEditTriggers(Q.QAbstractItemView.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(4,Q.QHeaderView.Stretch)
@@ -204,27 +228,27 @@ class Main(Q.QMainWindow):
         self.table.setColumnWidth(3,70)
         self.table.itemSelectionChanged.connect(self.chart)
         lay.addWidget(self.table)
-        lay.addWidget(label('ДОЛЯ КЛЕТОК В БЛОКАХ 3–4   /   ПОСЛЕДНИЕ 80 ПРЕДПРОСМОТРОВ','section'))
+        lay.addWidget(label('SHARE OF CELLS IN 3–4 BLOCKS   /   LAST 80 PREVIEWS','section'))
         self.plot=Q.QLabel()
         self.plot.setFixedHeight(105)
         lay.addWidget(self.plot)
-        self.analysis=label('Выберите запись','info')
+        self.analysis=label('Select a record','info')
         lay.addWidget(self.analysis)
-        lay.addLayout(row(*(button(name,lambda checked=False,k=k:self.files(k)) for k,name in
-                          [('jsonl','Импорт watch'),('json','Экспорт JSON'),('csv','Экспорт CSV'),('sqlite','Копия базы')])))
+        lay.addLayout(row(*(button(T(name),lambda checked=False,k=k:self.files(k)) for k,name in
+                          [('jsonl','Import watch'),('json','Export JSON'),('csv','Export CSV'),('sqlite','Database copy')])))
         lay.addWidget(label(str(self.path),'muted'))
 
     def files(self,k):
         if k=='jsonl':
-            p,_=Q.QFileDialog.getOpenFileName(self,'Импорт записей','','watch (*.jsonl)')
+            p,_=Q.QFileDialog.getOpenFileName(self,T('Import records'),'','watch (*.jsonl)')
         else:
-            p,_=Q.QFileDialog.getSaveFileName(self,'Сохранить','laguna-export.'+k,'*.'+k)
+            p,_=Q.QFileDialog.getSaveFileName(self,T('Save'),'laguna-export.'+k,'*.'+k)
         if not p:
             return
         db=ObservationStore(self.path)
         try:
             if Path(p).resolve()==self.path.resolve():
-                raise ValueError('Выберите другой файл')
+                raise ValueError('Choose a different file')
             if k=='jsonl':
                 db.import_watch(p)
                 self.reload()
@@ -232,9 +256,9 @@ class Main(Q.QMainWindow):
                 db.backup(p)
             else:
                 db.export(p)
-            self.status.setText('Готово   ·   '+Path(p).name)
+            self.status.setText(T('Done   ·   '+Path(p).name))
         except Exception as e:
-            self.status.setText(str(e))
+            self.status.setText(T(str(e)))
         finally:
             db.close()
 
@@ -249,14 +273,14 @@ class Main(Q.QMainWindow):
         for i,(s,t,src,m,w,res) in enumerate(rows):
             self.table.insertRow(i)
             for j,v in enumerate([time.strftime('%d.%m.%y  %H:%M',time.localtime(t)),src,m,w,res]):
-                item=Q.QTableWidgetItem(str(v) if v is not None else '—')
+                item=Q.QTableWidgetItem(T(str(v)) if v is not None else '—')
                 item.setData(Qt.UserRole,s)
                 item.setToolTip(item.text())
                 self.table.setItem(i,j,item)
         if rows:
             self.table.selectRow(0)
         else:
-            self.analysis.setText('Здесь появятся записи после первого запуска наблюдения или автопилота.')
+            self.analysis.setText(T('Records will appear here after the first observation or autopilot run.'))
 
     def chart(self):
         i=self.table.currentRow()
@@ -276,13 +300,13 @@ class Main(Q.QMainWindow):
         self.plot.setPixmap(graph)
         phases=phase_summary(db_seq)
         chance=phases['after_long' if levels and levels[-1]>=.5 else 'after_short']
-        label_risk=f'{chance:.0%}' if chance is not None and len(levels)>=10 else 'мало данных'
+        label_risk=f'{chance:.0%}' if chance is not None and len(levels)>=10 else 'not enough data'
         info=fc['tests']
         ci=info.get('ci')
-        band=f"{ci[0]:.0%} – {ci[1]:.0%}" if ci else 'недостаточно проверок'
-        self.analysis.setText(f"Предпросмотров  {len(fc['levels'])}     •     Период-кандидат  {fc['period'] or '—'}     •     95% ДИ  {band}\n"+
-                              f"Частота длинных волн после похожей волны    {label_risk}     •     Смены фазы    {len(phases['change_points'])}\n"+
-                              ('Прогноз допущен к поиску' if fc['trusted'] else 'Период не подтверждён. Серии с пропусками исключены из независимой проверки.'))
+        band=f"{ci[0]:.0%} – {ci[1]:.0%}" if ci else 'not enough checks'
+        self.analysis.setText(T(f"Previews  {len(fc['levels'])}     •     Candidate period  {fc['period'] or '—'}     •     95% CI  {band}\n"+
+                              f"Long-wave rate after a similar wave    {label_risk}     •     Phase changes    {len(phases['change_points'])}\n"+
+                              ('Forecast allowed for search' if fc['trusted'] else 'Period not confirmed. Series with gaps are excluded from independent validation.')))
 
     def load(self,path,caption):
         try:
@@ -290,18 +314,18 @@ class Main(Q.QMainWindow):
             f=parse(im)
             self.showfield(im,f,Planner().choose(f) if f.valid else [],0,None,caption)
         except Exception as e:
-            self.status.setText(str(e))
+            self.status.setText(T(str(e)))
 
     def open_file(self):
-        name,_=Q.QFileDialog.getOpenFileName(self,'Открыть снимок','','Изображения (*.png *.jpg *.jpeg *.bmp)')
+        name,_=Q.QFileDialog.getOpenFileName(self,T('Open screenshot'),'',T('Images')+' (*.png *.jpg *.jpeg *.bmp)')
         if name:
-            self.load(name,'ФАЙЛ   /   '+Path(name).name)
-            self.status.setText('Файл для анализа   ·   Управление выключено')
+            self.load(name,'FILE   /   '+Path(name).name)
+            self.status.setText(T('File for analysis   ·   Control disabled'))
 
     def correct(self):
         f=self.frame
         raw=dict(rect=f.rect,blocks=[[b.y,b.x,b.w,b.color] for b in f.blocks],preview=f.preview)
-        result,ok=Q.QInputDialog.getMultiLineText(self,'Правка кадра','Рамка x, y, ширина, высота в пикселях. Блоки [ряд, столбец, длина, цвет] с нуля.',json.dumps(raw))
+        result,ok=Q.QInputDialog.getMultiLineText(self,T('Edit frame'),T('Frame x, y, width, height in pixels. Blocks [row, column, length, color], zero-based.'),json.dumps(raw))
         if not ok:
             return
         try:
@@ -313,16 +337,16 @@ class Main(Q.QMainWindow):
                 preview=tuple(tuple(x) for x in data['preview'])
                 board(Block(9,*v) for v in preview)
                 if any(b.color not in COLORS and not (b.color=='shell' and b.w==1) for b in bs) or not bs or not preview:
-                    raise ValueError('Проверьте цвета и геометрию')
+                    raise ValueError('Check colors and geometry')
                 parsed=replace(parsed,blocks=bs,preview=preview,warnings=())
-            self.showfield(self.im,parsed,Planner().choose(parsed) if parsed.valid else [],0,None,'РУЧНАЯ ПРОВЕРКА')
-            self.status.setText('Правка действует только для анализа этого кадра')
+            self.showfield(self.im,parsed,Planner().choose(parsed) if parsed.valid else [],0,None,'MANUAL CHECK')
+            self.status.setText(T('Edit applies only to analysis of this frame'))
         except Exception as e:
-            self.status.setText(str(e))
+            self.status.setText(T(str(e)))
 
     def showfield(self,im,f,choices,n,w,s):
         self.im,self.frame=im,f
-        self.caption.setText(s if self.worker is None else f'СЕАНС  {s[:8]}     /     ХОДЫ  {n}     ВОЛНЫ  {w if w is not None else "—"}')
+        self.caption.setText(T(s if self.worker is None else f'SESSION  {s[:8]}     /     MOVES  {n}     WAVES  {w if w is not None else "—"}'))
         best=next((c.move for c in choices if not c.dead),None)
         pic=annotate(im,f,best)
         if f.rect:
@@ -333,11 +357,11 @@ class Main(Q.QMainWindow):
         self.scale()
         vals=features(f.blocks)
         score=lambda x: '—' if x is None else str(x)
-        self.details.setText(f'Раунд   {score(f.score)}      Общий   {score(f.total)}      Блоков   {len(f.blocks)}\n'+
-                         f'Запас высоты   {vals["headroom"]} ряд.      Сдвигов   {vals["mobility"]}\n'+
-                         f'Подвижные блоки    ×1   {vals["singles"]}      ×2   {vals["doubles"]}\n'+
-                         'Предметы    '+'   /   '.join(map(score,f.items))+('   •   Ракушки до 58 000' if self.shells.isChecked() else '   •   Заблокированы'))
-        self.plan.setText('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'Подходящего хода нет')
+        self.details.setText(T(f'Round   {score(f.score)}      Total   {score(f.total)}      Blocks   {len(f.blocks)}\n'+
+                         f'Headroom   {vals["headroom"]} rows      Moves   {vals["mobility"]}\n'+
+                         f'Movable blocks    ×1   {vals["singles"]}      ×2   {vals["doubles"]}\n'+
+                         'Items    '+'   /   '.join(map(score,f.items))+('   •   Shells up to 58,000' if self.shells.isChecked() else '   •   Locked')))
+        self.plan.setText(T('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'No suitable move'))
 
     def scale(self):
         if hasattr(self,'pix') and not self.pix.isNull():
@@ -347,11 +371,11 @@ class Main(Q.QMainWindow):
         self.scale()
     def risk_reset(self,index):
         self.risk.setChecked(False)
-        self.risk.setText('Понимаю риск блокировки аккаунта' if index else 'Понимаю риск блокировки аккаунта в Steam')
+        self.risk.setText(T('I understand the account ban risk' if index else 'I understand the Steam account ban risk'))
 
     def enable(self,*args):
         active=self.worker is not None
-        for obj in (self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.keep,self.version,self.openbtn,self.editbtn):
+        for obj in (*self.langbtns.values(),self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.lenient,self.keep,self.version,self.openbtn,self.editbtn):
             obj.setEnabled(not active)
         self.limit.setEnabled(not active and not self.unlimited.isChecked())
         self.stop.setEnabled(active)
@@ -360,23 +384,39 @@ class Main(Q.QMainWindow):
     def start(self,auto):
         if self.worker or (auto and not self.risk.isChecked()):
             return
-        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked())
+        w=Worker(self.path,auto,self.target.currentIndex()==1,self.keep.isChecked(),None if self.unlimited.isChecked() else self.limit.value(),self.version.text().strip() or 'unknown',self.rewards.isChecked(),auto and self.shells.isChecked(),self.lenient.isChecked())
         self.worker=w
         self.enable()
         w.viewed.connect(self.showfield)
-        w.status.connect(self.status.setText)
+        w.status.connect(lambda t:self.status.setText(T(t)))
         w.finished.connect(self.done)
         self.interrupt_timer.start()
         self.showMinimized()
         w.start()
 
+    def switch_lang(self,code):
+        if self.worker or code==get_lang():
+            self.langbtns[get_lang()].setChecked(True)
+            return
+        folder=self.path.parent
+        try:
+            folder.mkdir(parents=True,exist_ok=True)
+            (folder/LANGFILE).write_text(code)
+        except OSError:
+            pass
+        view=Main(folder,code)
+        view.setGeometry(self.geometry())
+        Q.QApplication.instance().view=view
+        view.show()
+        self.close()
+
     def poll_stop(self):
-        if ct.windll.user32.GetAsyncKeyState(0x77)&0x8000:
+        if f8_down():
             self.halt()
 
     def done(self):
         self.interrupt_timer.stop()
-        self.status.setText(self.worker.reason)
+        self.status.setText(T(self.worker.reason))
         self.worker.deleteLater()
         self.worker=None
         self.risk.setChecked(False)
@@ -405,7 +445,7 @@ def main():
     app=Q.QApplication(sys.argv[:1])
     if test:
         from PySide6.QtGui import QFontDatabase
-        for name in ('segoeui','segoeuib'):
+        for name in ('segoeui','segoeuib') if sys.platform=='win32' else ():
             QFontDatabase.addApplicationFont(f'C:/Windows/Fonts/{name}.ttf')
     if test:
         from tempfile import TemporaryDirectory

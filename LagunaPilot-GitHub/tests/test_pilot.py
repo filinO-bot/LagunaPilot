@@ -88,7 +88,7 @@ def test_stops(tmp_path,phase,monkeypatch):
     seq.extend([seq[-1]]*100)
     clock=iter(range(200))
     monkeypatch.setattr('laguna.runner.time.monotonic',lambda:next(clock))
-    with pytest.raises(StopRun,match={'changed':'изменилось до хода','lost':'рамка не вернулась','conflict':'не совпал с расчётом'}[phase]):
+    with pytest.raises(StopRun,match={'changed':'changed before the move','lost':'frame did not return','conflict':'did not match the calculation'}[phase]):
         Controller(Source(seq),act,db,lambda *a:None,decoder=lambda a:a).run(5)
     assert len(act.moves)==int(phase!='changed')
     db.close()

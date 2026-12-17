@@ -34,7 +34,7 @@ class Frame:
 def read(path):
     im=cv2.imdecode(np.fromfile(str(path),dtype=np.uint8),cv2.IMREAD_COLOR)
     if im is None:
-        raise ValueError(f'Ошибка чтения файла {path}')
+        raise ValueError(f'Cannot read file {path}')
     return im
 
 def runs(mask):
@@ -46,6 +46,9 @@ def locate(im):
     k=min(1,1250/h)
     small=cv2.resize(im,None,fx=k,fy=k,interpolation=cv2.INTER_AREA) if k<1 else im
     cream=cv2.inRange(small,(183,202,210),(230,241,252))
+    # Flying notes and effects can cut the border into pieces: close gaps up to ~1.25% of the height (larger kernels merge outside objects).
+    gap=max(3,round(small.shape[0]*.0125)|1)
+    cream=cv2.morphologyEx(cream,cv2.MORPH_CLOSE,np.ones((gap,gap),np.uint8))
     contours,_=cv2.findContours(cream,cv2.RETR_EXTERNAL,cv2.CHAIN_APPROX_SIMPLE)
     found=[]
     for cnt in contours:
@@ -62,10 +65,10 @@ def parse(im,rect=None,cursor=None):
     def bad(reason):
         return Frame((),(),(reason,),(w,h),rect)
     if not rect:
-        return bad("Рамка поля не найдена или видны два поля")
+        return bad("Board frame not found or two boards visible")
     x,y,a,b=rect
     if not (.78<a/b<.85 and a>=240 and x>=0 and y>=0 and x+a<=w and y+b*1.054<h):
-        return bad("Проверьте границы поля и видимость нижней полосы")
+        return bad("Check the board borders and the visibility of the bottom strip")
     region=im[y:y+b,x:x+a]
     hsv=cv2.cvtColor(cv2.resize(region,(800,1000)),cv2.COLOR_BGR2HSV)
     warns=[]
@@ -99,7 +102,7 @@ def parse(im,rect=None,cursor=None):
                   for k,(lo,hi) in COLORS.items()}
             color=max(vals,key=vals.get)
             if vals[color]<.45 or water>.24:
-                warns.append(f"Неясная клетка {r+1} × {c+1}")
+                warns.append(f"Unclear cell {r+1} × {c+1}")
                 colors.append(None)
             else:
                 colors.append(color)
@@ -115,12 +118,12 @@ def parse(im,rect=None,cursor=None):
                 hue,s,v=patch.transpose(2,0,1)
                 seam=np.max(np.mean((hue>=85)&(hue<=120)&(s>45),axis=0))
                 if .22<seam<.55:
-                    warns.append(f"Неясная граница {r+1} × {end}")
+                    warns.append(f"Unclear border {r+1} × {end}")
                 if seam>=.55:
                     break
                 end+=1
             if end-c>4:
-                warns.append(f"Скопление длиннее 4 в ряду {r+1}")
+                warns.append(f"Run longer than 4 in row {r+1}")
             else:
                 blocks.append(Block(r,c,end-c,color))
             c=end
@@ -131,13 +134,13 @@ def parse(im,rect=None,cursor=None):
         start,end=int(start),int(end)
         i,j=round(start/100),round(end/100)
         if not 1<=j-i<=4 or max(abs(start-i*100),abs(end-j*100))>15:
-            warns.append("Нечёткая полоса предпросмотра")
+            warns.append("Blurry preview strip")
         else:
             preview.append((i,j-i))
     if not preview or sum(t for _,t in preview)>=8:
-        warns.append("Предпросмотр отсутствует или полностью заполнен")
+        warns.append("Preview missing or completely filled")
     if not blocks:
-        warns.append("Нет видимых блоков")
+        warns.append("No visible blocks")
     return Frame(board(blocks),tuple(preview),tuple(dict.fromkeys(warns)),(w,h),rect,*values(im,rect))
 
 def annotate(im,frame,move=None):

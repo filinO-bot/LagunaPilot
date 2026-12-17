@@ -71,3 +71,52 @@ def test_pointer_mask():
         result=parse(covered,cursor=(x,y))
         assert result.valid and result.key==original.key
 
+
+def test_english_reward_templates():
+    from laguna.reward import references_en
+    assert [p.shape for p in references_en()]==[p.shape for p in references()]
+
+def test_board_found_when_effects_cut_the_border():
+    from laguna.vision import locate
+    im=example()
+    rect=locate(im)
+    # Flying notes in the game cut the cream border in two places.
+    for point in [(758,rect[1]+rect[3]//2),(rect[0]+rect[2]//2,1324)]:
+        cv2.circle(im,point,9,(40,40,40),-1)
+    assert locate(im)==rect
+
+@pytest.mark.parametrize("name,expected",[("before",58041),("after",58247)])
+def test_total_score_english_client(name,expected):
+    """Total Score label is shorter in the English client: the first digit used to be cut off."""
+    from laguna import digits
+    strip=cv2.imread(str(__import__("pathlib").Path(__file__).parent/"data"/f"total_en_{name}.png"))
+    canvas=np.zeros((1200,1920,3),np.uint8)
+    canvas[855:890,40:260]=strip
+    assert digits.number(canvas,(576,106,767,942),1)==expected
+
+def test_fresh_deal_lenient():
+    from types import SimpleNamespace as R
+    from laguna.model import Block,board
+    from laguna.vision import Frame
+    from laguna.runner import fresh_deal
+    rect=(0,0,800,1000)
+    before=Frame((Block(9,0,1,"pink"),),((0,1),),(),(1000,1100),rect,score=100,total=200)
+    after=Frame(board([Block(9,i,1,"green") for i in range(6)]+[Block(8,0,1,"pink"),Block(8,1,1,"pink")]),((2,2),),(),(1000,1100),rect,score=150,total=250)
+    one_row=R(dead=False,cleared=1,board=[Block(8,0,1,"pink"),Block(9,1,1,"pink")])
+    wide=R(dead=False,cleared=2,board=[Block(9,0,1,"pink")])
+    predictions=dict(clear_then_rise=wide,rise_then_clear=one_row)
+    assert not fresh_deal(before,after,predictions)
+    assert fresh_deal(before,after,predictions,lenient=True)
+    assert not fresh_deal(before,replace(after,total=999),predictions,lenient=True)
+
+def test_interface_language():
+    from laguna import i18n
+    try:
+        i18n.set_lang('ru')
+        assert i18n.T('Observe')=='Наблюдать'
+        assert i18n.T('Waited 6.1 s · frame did not return. Move was not repeated')=='Ожидание 6.1 с · рамка не вернулась. Ход не повторялся'
+        assert i18n.T('Unknown text 42')=='Unknown text 42'
+        i18n.set_lang('en')
+        assert i18n.T('Observe')=='Observe'
+    finally:
+        i18n.set_lang('en')

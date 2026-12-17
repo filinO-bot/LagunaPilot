@@ -2,7 +2,7 @@
 
 [Русский](README.md) · **English** · [GPL v3.0](LICENSE)
 
-An unofficial Windows x64 assistant for the “Нашествие осьминожек” puzzle in Laguna Rosa. It reads the visible board, suggests moves and can control the mouse when you enable Autopilot. The application interface is in Russian.
+An unofficial Windows x64 assistant for the “Нашествие осьминожек” puzzle in Laguna Rosa. It reads the visible board, suggests moves and can control the mouse when you enable Autopilot. The application interface is in English (the game itself is expected to run in Russian, which the reward-panel recognition relies on; an English game client is also recognized on Linux).
 
 > [!WARNING]
 > **Account ban risk.** [Sections 4.C and 4.D of the Steam Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/#4) prohibit gameplay automation, including earning rewards without player input. You may lose access to a game or account. Use Autopilot only where automation is permitted. Check the game and platform rules. The source code license does not grant permission to automate gameplay.
@@ -20,16 +20,29 @@ Install Python 3.12 x64 with the `py` launcher on Windows x64. Extract the proje
 
 Setup creates a local `.venv`, downloads pinned dependencies from PyPI and runs the tests. Use `run.bat` for subsequent launches. The app opens on a generated demo board with mouse control disabled.
 
+## Linux (X11)
+
+Experimental. Requires an X11 session (or XWayland with `DISPLAY` set; native Wayland cannot capture or inject input). Python 3.12.
+
+```bash
+./setup.sh
+./run.sh
+```
+
+Uses `python-xlib` (XTest) instead of Win32. The window must have WM class or process name containing `lagunarosa` (e.g. under Wine/Proton), or be a browser tab titled Laguna Rosa. **Hold F8 (or Esc) to stop.** The journal is stored in `~/.local/share/LagunaRosaAssistant/`.
+
+The interface language (English or Russian) is chosen with the **English / Русский** buttons at the top right. The choice is remembered. The game client can be in either language.
+
 ## Modes
 
-| Russian control | Function |
+| Control | Function |
 | --- | --- |
-| Открыть кадр | Open a local image for offline analysis and optional manual correction. |
-| Наблюдать | Observe the active game window and log board changes without moving the mouse. |
-| Запустить автопилот | Drag blocks and single shells, wait for cascades to finish and recalculate the next move. |
+| Open frame | Open a local image for offline analysis and optional manual correction. |
+| Observe | Observe the active game window and log board changes without moving the mouse. |
+| Start autopilot | Drag blocks and single shells, wait for cascades to finish and recalculate the next move. |
 
 1. Open a round already in progress. Keep the full 8 × 10 board, border and preview strip visible. Select `LagunaRosa.exe` or the experimental browser mode for a tab titled Laguna Rosa.
-2. Start with observation to check recognition. For Autopilot, choose 1–1000 moves or **Без лимита** for unlimited moves in the current round. Acknowledge the account risk.
+2. Start with observation to check recognition. For Autopilot, choose 1–1000 moves or **No limit** for unlimited moves in the current round. Acknowledge the account risk.
 3. Automatic reward confirmation is enabled by default. Autopilot can press **Ок** on a recognized Russian **НАГРАДЫ** panel at startup or after a move. If the panel persists, it can retry once after verifying it again.
 4. Start the mode and switch to the game within **6 seconds**. Keep the mouse free and the window stationary while Autopilot runs.
 
@@ -39,7 +52,7 @@ Setup creates a local `.venv`, downloads pinned dependencies from PyPI and runs 
 
 - When a prediction fails, Autopilot checks the new board before planning another move. If one score counter is unreadable, a rise in the other counter plus a changed preview or evidence of a cascade can confirm progress. Conflicting readings may still stop the session.
 - Recovery history stays on your computer. It helps rank safe moves in similar positions. The app does not retry unconfirmed drags.
-- **Тратить ракушки в тупике до 58 000 очков** allows spending a gold or turquoise shell when no safe slide is available and the round score is below 58,000. Autopilot checks stock and simulates splitting the blocks first. It can use at most one shell before the next slide. This option starts off and resets after each session. The music box is never used.
+- **Spend shells when stuck, up to 58,000 points** allows spending a gold or turquoise shell when no safe slide is available and the round score is below 58,000. Autopilot checks stock and simulates splitting the blocks first. It can use at most one shell before the next slide. This option starts off and resets after each session. The music box is never used.
 
 ## Troubleshooting
 

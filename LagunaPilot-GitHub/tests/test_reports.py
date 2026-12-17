@@ -42,6 +42,6 @@ def test_journal_offscreen(tmp_path):
     assert not view.go.isEnabled()
     view.tabs.setCurrentIndex(1)
     view.chart()
-    assert 'Предпросмотров' in view.analysis.text()
+    assert 'Previews' in view.analysis.text()
     view.close()
 

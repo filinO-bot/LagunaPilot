@@ -38,7 +38,7 @@ def main():
             watch(args.folder,args.interval,args.order);return
         if args.command=='stats':print(json.dumps(mem.forecast(args.session),ensure_ascii=False,indent=2));return
         if args.command=='live':
-            from .windows import CaptureProvider,dpi
+            from .backend import CaptureProvider,dpi
             from threading import Event
             dpi()
             source=CaptureProvider(Event())

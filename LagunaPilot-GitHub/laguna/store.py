@@ -27,7 +27,7 @@ class ObservationStore(Memory):
             BEGIN;
             CREATE TABLE IF NOT EXISTS runs(
               id TEXT PRIMARY KEY, created REAL, source TEXT, version TEXT, calibration TEXT,
-              result TEXT DEFAULT 'Прервано', complete INTEGER DEFAULT 0);
+              result TEXT DEFAULT 'Interrupted', complete INTEGER DEFAULT 0);
             CREATE TABLE IF NOT EXISTS events(
               id INTEGER PRIMARY KEY, session TEXT, created REAL, move_index INT, wave_index INT,
               kind TEXT, blocks TEXT, preview TEXT, arrived TEXT, score INT, total INT,
@@ -37,7 +37,7 @@ class ObservationStore(Memory):
             COMMIT;""")
     def backup(self,path):
         if self.path.resolve()==Path(path).resolve():
-            raise ValueError("Выберите другой файл")
+            raise ValueError("Choose a different file")
         dest=sqlite3.connect(path)
         try:
             self.db.backup(dest)
@@ -79,13 +79,13 @@ class ObservationStore(Memory):
             blocks=board(Block(**b) for b in data['blocks'])
             preview=signature(data['preview'])
             if not preview or not blocks:
-                raise ValueError("Нет блоков или предпросмотра")
+                raise ValueError("No blocks or preview")
             board(Block(9,x,w) for x,w in preview)
             rows.append((Frame(blocks,preview,(),(),score=data.get('score')),data.get('time_ns')))
-        s=self.start("Импорт watch")
+        s=self.start("Watch import")
         for f,ts in rows:
             self.event(s,f,'Кандидат',result=dict(time_ns=ts))
-        self.finish(s,'Номера волн не подтверждены')
+        self.finish(s,'Wave numbers not confirmed')
         return s
     def export(self,path):
         cur=self.db.execute("""select e.*,r.source,r.version,r.calibration,r.result,r.complete

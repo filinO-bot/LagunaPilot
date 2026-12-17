@@ -1,0 +1,6 @@
+numpy==2.5.5
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+PySide6_Essentials==6.12.1
+python-xlib==0.33
+pytest==9.2.0

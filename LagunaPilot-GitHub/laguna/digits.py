@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import cv2
 
-def glyphs(im,rect,zone):
+def glyphs(im,rect,zone,shift=0):
     x,y,w,h=rect
     dx,dy,rw,rh,lo,hi=[
         (-.69,.675,.56,.105,.054,.092),
@@ -14,7 +14,7 @@ def glyphs(im,rect,zone):
         (1.145,.7,.035,.035,.010,.019),
         (1.145,.821,.035,.035,.010,.019),
         (1.145,.943,.035,.035,.010,.019)][zone]
-    a,b=round(x+w*dx),round(y+h*dy)
+    a,b=round(x+w*(dx+shift)),round(y+h*dy)
     if min(a,b)<0 or a+rw*w>im.shape[1] or b+rh*h>im.shape[0]:
         return []
     patch=im[b:b+round(h*rh),a:a+round(w*rw)]
@@ -34,8 +34,15 @@ def templates():
             for z,d,code in data]
 
 def number(im,rect,zone):
+    # The label before the total is shorter or longer depending on the client language, so the
+    # first digit may sit left of the nominal start. A cut-off number would still look valid
+    # (a leading digit lost): read from a second start too and keep the longest reading.
+    readings=[v for v in (read(im,rect,zone,s) for s in ((0,-.019) if zone==1 else (0,))) if v is not None]
+    return max(readings,key=lambda v:len(str(v)),default=None)
+
+def read(im,rect,zone,shift):
     chars=[]
-    for g in glyphs(im,rect,zone):
+    for g in glyphs(im,rect,zone,shift):
         best={}
         for z,d,m in templates():
             if z==min(zone,2) or (zone>=2 and z==1 and d not in ("0","3")):
@@ -43,7 +50,8 @@ def number(im,rect,zone):
         if len(best)<2:
             return
         (score,d),(other,_)=sorted((s,d) for d,s in best.items())[:2]
-        if score>.14 or other-score<.038:
+        # The total is cross-checked against the round score, so its tolerance can be a bit wider.
+        if score>(.2 if zone==1 else .14) or other-score<.038:
             return
         chars.append(d)
     return int(''.join(chars)) if chars else None
