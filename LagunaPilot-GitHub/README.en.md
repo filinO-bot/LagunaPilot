@@ -31,6 +31,8 @@ Experimental. Requires an X11 session (or XWayland with `DISPLAY` set; native Wa
 
 Uses `python-xlib` (XTest) instead of Win32. The window must have WM class or process name containing `lagunarosa` (e.g. under Wine/Proton), or be a browser tab titled Laguna Rosa. **Hold F8 (or Esc) to stop.** The journal is stored in `~/.local/share/LagunaRosaAssistant/`.
 
+The interface language (English or Russian) is chosen with the **English / Русский** buttons at the top right. The choice is remembered. The game client can be in either language.
+
 ## Modes
 
 | Control | Function |

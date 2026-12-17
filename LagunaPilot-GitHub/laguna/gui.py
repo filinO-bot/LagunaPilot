@@ -16,8 +16,10 @@ from .store import ObservationStore
 from .solver import Planner,features
 from .diagnostics import phase_summary
 from .model import Block,board
+from .i18n import T,set_lang,get_lang
 
 from .demo import example
+LANGFILE='language'
 HOME=(Path(os.environ.get('LOCALAPPDATA',Path.home())) if sys.platform=='win32' else Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local'/'share')))/'LagunaRosaAssistant'
 STYLE="""
 QWidget {background:#0b1927; color:#e3eff7; font:10pt 'Segoe UI'}
@@ -31,6 +33,8 @@ QPushButton,QSpinBox,QComboBox,QLineEdit {padding:8px 12px; background:#203b52; 
 QPushButton:hover {background:#31536b}
 QPushButton#start {background:#64dfc6; color:#072527; font-weight:bold; border:0; padding:11px}
 QPushButton#start:hover {background:#86f4d9}
+QPushButton#lang {padding:5px 11px}
+QPushButton#lang:checked {background:#64dfc6; color:#072527; font-weight:bold; border:0}
 QPushButton#stop {background:#873e50; font-weight:bold; border:0}
 QPushButton:disabled,QPushButton#start:disabled,QPushButton#stop:disabled {background:#1c2d3c;color:#839aac}
 QTabWidget::pane {border:0}
@@ -43,13 +47,13 @@ QToolTip {color:white;background:#1c3548}
 """
 
 def label(text,style=''):
-    obj=Q.QLabel(text)
+    obj=Q.QLabel(T(text))
     obj.setObjectName(style)
     obj.setWordWrap(True)
     return obj
 
 def button(text,fn,style=''):
-    obj=Q.QPushButton(text)
+    obj=Q.QPushButton(T(text))
     obj.setObjectName(style)
     obj.clicked.connect(fn)
     return obj
@@ -90,11 +94,17 @@ class Worker(QThread):
                 db.close()
 
 class Main(Q.QMainWindow):
-    def __init__(self,folder=HOME):
+    def __init__(self,folder=HOME,lang=None):
         super().__init__()
+        if lang is None:
+            try:
+                lang=(folder/LANGFILE).read_text().strip()
+            except OSError:
+                lang='en'
+        set_lang(lang)
         self.path=folder/'laguna.sqlite'
         self.worker=None
-        self.setWindowTitle('Laguna Pilot • Octopus Invasion')
+        self.setWindowTitle(T('Laguna Pilot • Octopus Invasion'))
         # The controls column needs ~850 px; never smaller than that, never taller than the screen.
         room=Q.QApplication.primaryScreen().availableGeometry().height()-60
         self.resize(1000,max(850,min(950,room)))
@@ -108,11 +118,20 @@ class Main(Q.QMainWindow):
         title.setWordWrap(False)
         sub=label('OCTOPUS INVASION     /     0.8','section')
         sub.setAlignment(Qt.AlignRight|Qt.AlignVCenter)
-        body.addLayout(row(title,sub))
+        self.langbtns={}
+        for code,name in (('en','English'),('ru','Русский')):
+            b=Q.QPushButton(name)
+            b.setObjectName('lang')
+            b.setCheckable(True)
+            b.setChecked(get_lang()==code)
+            b.setToolTip(T('Interface language'))
+            b.clicked.connect(lambda checked=False,c=code:self.switch_lang(c))
+            self.langbtns[code]=b
+        body.addLayout(row(title,sub,*self.langbtns.values()))
         self.tabs=Q.QTabWidget()
         body.addWidget(self.tabs,1)
         live=Q.QWidget()
-        self.tabs.addTab(live,'Round')
+        self.tabs.addTab(live,T('Round'))
         cols=Q.QHBoxLayout(live)
         cols.setSpacing(20)
         cols.setContentsMargins(0,12,0,8)
@@ -144,34 +163,34 @@ class Main(Q.QMainWindow):
         right.addWidget(self.plan)
         right.addWidget(label('CONTROLS','section'))
         self.target=Q.QComboBox()
-        self.target.addItems(['LagunaRosa.exe window','Laguna Rosa tab in browser'])
+        self.target.addItems([T('LagunaRosa.exe window'),T('Laguna Rosa tab in browser')])
         right.addWidget(self.target)
         self.limit=Q.QSpinBox()
         self.limit.setRange(1,1000)
         self.limit.setValue(1)
         self.version=Q.QLineEdit()
-        self.version.setPlaceholderText('Game version, if known')
+        self.version.setPlaceholderText(T('Game version, if known'))
         self.version.setMaxLength(32)
-        self.unlimited=Q.QCheckBox('No limit')
-        self.unlimited.setToolTip('Until F8, end of round or a board check error')
+        self.unlimited=Q.QCheckBox(T('No limit'))
+        self.unlimited.setToolTip(T('Until F8, end of round or a board check error'))
         self.unlimited.toggled.connect(self.enable)
         self.limit.setMinimumWidth(82)
         right.addLayout(row(label('Move limit'),self.limit,self.unlimited))
         right.addWidget(self.version)
-        self.keep=Q.QCheckBox('Save board locally • 7 days, up to 120 MB')
+        self.keep=Q.QCheckBox(T('Save board locally • 7 days, up to 120 MB'))
         right.addWidget(self.keep)
-        self.rewards=Q.QCheckBox('Press “OK” after a shell reward')
+        self.rewards=Q.QCheckBox(T('Press “OK” after a shell reward'))
         self.rewards.setChecked(True)
         right.addWidget(self.rewards)
-        self.shells=Q.QCheckBox('Spend shells when stuck, up to 58,000 points')
-        self.shells.setToolTip('Only when there is no safe move. Golden shell first, then turquoise if golden does not fit. At most one until the next move. The music box is not used.')
+        self.shells=Q.QCheckBox(T('Spend shells when stuck, up to 58,000 points'))
+        self.shells.setToolTip(T('Only when there is no safe move. Golden shell first, then turquoise if golden does not fit. At most one until the next move. The music box is not used.'))
         right.addWidget(self.shells)
-        self.lenient=Q.QCheckBox('Continue after unexpected cascades')
-        self.lenient.setToolTip('Accept a board the model did not predict when both score counters rose by the same amount')
+        self.lenient=Q.QCheckBox(T('Continue after unexpected cascades'))
+        self.lenient.setToolTip(T('Accept a board the model did not predict when both score counters rose by the same amount'))
         self.lenient.setChecked(True)
         right.addWidget(self.lenient)
         right.addWidget(label('Open a round already in progress. The window minimizes while running. You have 6 seconds to switch to the game.','muted'))
-        self.risk=Q.QCheckBox('I understand the Steam account ban risk')
+        self.risk=Q.QCheckBox(T('I understand the Steam account ban risk'))
         self.target.currentIndexChanged.connect(self.risk_reset)
         self.risk.toggled.connect(self.enable)
         right.addWidget(self.risk)
@@ -196,10 +215,10 @@ class Main(Q.QMainWindow):
 
     def journal(self):
         page=Q.QWidget()
-        self.tabs.addTab(page,'Log and waves')
+        self.tabs.addTab(page,T('Log and waves'))
         lay=Q.QVBoxLayout(page)
         self.table=Q.QTableWidget(0,5)
-        self.table.setHorizontalHeaderLabels(['Start','Mode','Moves','Waves','Result'])
+        self.table.setHorizontalHeaderLabels([T(x) for x in ('Start','Mode','Moves','Waves','Result')])
         self.table.setSelectionBehavior(Q.QAbstractItemView.SelectRows)
         self.table.setEditTriggers(Q.QAbstractItemView.NoEditTriggers)
         self.table.horizontalHeader().setSectionResizeMode(4,Q.QHeaderView.Stretch)
@@ -215,15 +234,15 @@ class Main(Q.QMainWindow):
         lay.addWidget(self.plot)
         self.analysis=label('Select a record','info')
         lay.addWidget(self.analysis)
-        lay.addLayout(row(*(button(name,lambda checked=False,k=k:self.files(k)) for k,name in
+        lay.addLayout(row(*(button(T(name),lambda checked=False,k=k:self.files(k)) for k,name in
                           [('jsonl','Import watch'),('json','Export JSON'),('csv','Export CSV'),('sqlite','Database copy')])))
         lay.addWidget(label(str(self.path),'muted'))
 
     def files(self,k):
         if k=='jsonl':
-            p,_=Q.QFileDialog.getOpenFileName(self,'Import records','','watch (*.jsonl)')
+            p,_=Q.QFileDialog.getOpenFileName(self,T('Import records'),'','watch (*.jsonl)')
         else:
-            p,_=Q.QFileDialog.getSaveFileName(self,'Save','laguna-export.'+k,'*.'+k)
+            p,_=Q.QFileDialog.getSaveFileName(self,T('Save'),'laguna-export.'+k,'*.'+k)
         if not p:
             return
         db=ObservationStore(self.path)
@@ -237,9 +256,9 @@ class Main(Q.QMainWindow):
                 db.backup(p)
             else:
                 db.export(p)
-            self.status.setText('Done   ·   '+Path(p).name)
+            self.status.setText(T('Done   ·   '+Path(p).name))
         except Exception as e:
-            self.status.setText(str(e))
+            self.status.setText(T(str(e)))
         finally:
             db.close()
 
@@ -254,14 +273,14 @@ class Main(Q.QMainWindow):
         for i,(s,t,src,m,w,res) in enumerate(rows):
             self.table.insertRow(i)
             for j,v in enumerate([time.strftime('%d.%m.%y  %H:%M',time.localtime(t)),src,m,w,res]):
-                item=Q.QTableWidgetItem(str(v) if v is not None else '—')
+                item=Q.QTableWidgetItem(T(str(v)) if v is not None else '—')
                 item.setData(Qt.UserRole,s)
                 item.setToolTip(item.text())
                 self.table.setItem(i,j,item)
         if rows:
             self.table.selectRow(0)
         else:
-            self.analysis.setText('Records will appear here after the first observation or autopilot run.')
+            self.analysis.setText(T('Records will appear here after the first observation or autopilot run.'))
 
     def chart(self):
         i=self.table.currentRow()
@@ -285,9 +304,9 @@ class Main(Q.QMainWindow):
         info=fc['tests']
         ci=info.get('ci')
         band=f"{ci[0]:.0%} – {ci[1]:.0%}" if ci else 'not enough checks'
-        self.analysis.setText(f"Previews  {len(fc['levels'])}     •     Candidate period  {fc['period'] or '—'}     •     95% CI  {band}\n"+
+        self.analysis.setText(T(f"Previews  {len(fc['levels'])}     •     Candidate period  {fc['period'] or '—'}     •     95% CI  {band}\n"+
                               f"Long-wave rate after a similar wave    {label_risk}     •     Phase changes    {len(phases['change_points'])}\n"+
-                              ('Forecast allowed for search' if fc['trusted'] else 'Period not confirmed. Series with gaps are excluded from independent validation.'))
+                              ('Forecast allowed for search' if fc['trusted'] else 'Period not confirmed. Series with gaps are excluded from independent validation.')))
 
     def load(self,path,caption):
         try:
@@ -295,18 +314,18 @@ class Main(Q.QMainWindow):
             f=parse(im)
             self.showfield(im,f,Planner().choose(f) if f.valid else [],0,None,caption)
         except Exception as e:
-            self.status.setText(str(e))
+            self.status.setText(T(str(e)))
 
     def open_file(self):
-        name,_=Q.QFileDialog.getOpenFileName(self,'Open screenshot','','Images (*.png *.jpg *.jpeg *.bmp)')
+        name,_=Q.QFileDialog.getOpenFileName(self,T('Open screenshot'),'',T('Images')+' (*.png *.jpg *.jpeg *.bmp)')
         if name:
             self.load(name,'FILE   /   '+Path(name).name)
-            self.status.setText('File for analysis   ·   Control disabled')
+            self.status.setText(T('File for analysis   ·   Control disabled'))
 
     def correct(self):
         f=self.frame
         raw=dict(rect=f.rect,blocks=[[b.y,b.x,b.w,b.color] for b in f.blocks],preview=f.preview)
-        result,ok=Q.QInputDialog.getMultiLineText(self,'Edit frame','Frame x, y, width, height in pixels. Blocks [row, column, length, color], zero-based.',json.dumps(raw))
+        result,ok=Q.QInputDialog.getMultiLineText(self,T('Edit frame'),T('Frame x, y, width, height in pixels. Blocks [row, column, length, color], zero-based.'),json.dumps(raw))
         if not ok:
             return
         try:
@@ -321,13 +340,13 @@ class Main(Q.QMainWindow):
                     raise ValueError('Check colors and geometry')
                 parsed=replace(parsed,blocks=bs,preview=preview,warnings=())
             self.showfield(self.im,parsed,Planner().choose(parsed) if parsed.valid else [],0,None,'MANUAL CHECK')
-            self.status.setText('Edit applies only to analysis of this frame')
+            self.status.setText(T('Edit applies only to analysis of this frame'))
         except Exception as e:
-            self.status.setText(str(e))
+            self.status.setText(T(str(e)))
 
     def showfield(self,im,f,choices,n,w,s):
         self.im,self.frame=im,f
-        self.caption.setText(s if self.worker is None else f'SESSION  {s[:8]}     /     MOVES  {n}     WAVES  {w if w is not None else "—"}')
+        self.caption.setText(T(s if self.worker is None else f'SESSION  {s[:8]}     /     MOVES  {n}     WAVES  {w if w is not None else "—"}'))
         best=next((c.move for c in choices if not c.dead),None)
         pic=annotate(im,f,best)
         if f.rect:
@@ -338,11 +357,11 @@ class Main(Q.QMainWindow):
         self.scale()
         vals=features(f.blocks)
         score=lambda x: '—' if x is None else str(x)
-        self.details.setText(f'Round   {score(f.score)}      Total   {score(f.total)}      Blocks   {len(f.blocks)}\n'+
+        self.details.setText(T(f'Round   {score(f.score)}      Total   {score(f.total)}      Blocks   {len(f.blocks)}\n'+
                          f'Headroom   {vals["headroom"]} rows      Moves   {vals["mobility"]}\n'+
                          f'Movable blocks    ×1   {vals["singles"]}      ×2   {vals["doubles"]}\n'+
-                         'Items    '+'   /   '.join(map(score,f.items))+('   •   Shells up to 58,000' if self.shells.isChecked() else '   •   Locked'))
-        self.plan.setText('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'No suitable move')
+                         'Items    '+'   /   '.join(map(score,f.items))+('   •   Shells up to 58,000' if self.shells.isChecked() else '   •   Locked')))
+        self.plan.setText(T('\n'.join(describe(c.move) for c in choices[:3] if not c.dead) or ' · '.join(f.warnings[:2]) or 'No suitable move'))
 
     def scale(self):
         if hasattr(self,'pix') and not self.pix.isNull():
@@ -352,11 +371,11 @@ class Main(Q.QMainWindow):
         self.scale()
     def risk_reset(self,index):
         self.risk.setChecked(False)
-        self.risk.setText('I understand the account ban risk' if index else 'I understand the Steam account ban risk')
+        self.risk.setText(T('I understand the account ban risk' if index else 'I understand the Steam account ban risk'))
 
     def enable(self,*args):
         active=self.worker is not None
-        for obj in (self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.lenient,self.keep,self.version,self.openbtn,self.editbtn):
+        for obj in (*self.langbtns.values(),self.watch,self.risk,self.target,self.unlimited,self.rewards,self.shells,self.lenient,self.keep,self.version,self.openbtn,self.editbtn):
             obj.setEnabled(not active)
         self.limit.setEnabled(not active and not self.unlimited.isChecked())
         self.stop.setEnabled(active)
@@ -369,11 +388,27 @@ class Main(Q.QMainWindow):
         self.worker=w
         self.enable()
         w.viewed.connect(self.showfield)
-        w.status.connect(self.status.setText)
+        w.status.connect(lambda t:self.status.setText(T(t)))
         w.finished.connect(self.done)
         self.interrupt_timer.start()
         self.showMinimized()
         w.start()
+
+    def switch_lang(self,code):
+        if self.worker or code==get_lang():
+            self.langbtns[get_lang()].setChecked(True)
+            return
+        folder=self.path.parent
+        try:
+            folder.mkdir(parents=True,exist_ok=True)
+            (folder/LANGFILE).write_text(code)
+        except OSError:
+            pass
+        view=Main(folder,code)
+        view.setGeometry(self.geometry())
+        Q.QApplication.instance().view=view
+        view.show()
+        self.close()
 
     def poll_stop(self):
         if f8_down():
@@ -381,7 +416,7 @@ class Main(Q.QMainWindow):
 
     def done(self):
         self.interrupt_timer.stop()
-        self.status.setText(self.worker.reason)
+        self.status.setText(T(self.worker.reason))
         self.worker.deleteLater()
         self.worker=None
         self.risk.setChecked(False)

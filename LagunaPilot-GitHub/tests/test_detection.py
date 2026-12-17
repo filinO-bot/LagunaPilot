@@ -108,3 +108,15 @@ def test_fresh_deal_lenient():
     assert not fresh_deal(before,after,predictions)
     assert fresh_deal(before,after,predictions,lenient=True)
     assert not fresh_deal(before,replace(after,total=999),predictions,lenient=True)
+
+def test_interface_language():
+    from laguna import i18n
+    try:
+        i18n.set_lang('ru')
+        assert i18n.T('Observe')=='Наблюдать'
+        assert i18n.T('Waited 6.1 s · frame did not return. Move was not repeated')=='Ожидание 6.1 с · рамка не вернулась. Ход не повторялся'
+        assert i18n.T('Unknown text 42')=='Unknown text 42'
+        i18n.set_lang('en')
+        assert i18n.T('Observe')=='Observe'
+    finally:
+        i18n.set_lang('en')
